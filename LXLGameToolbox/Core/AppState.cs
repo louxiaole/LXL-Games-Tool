@@ -6,7 +6,7 @@ namespace LXLGameToolbox.Core;
 public static class AppState
 {
     public const string AppName = "LXL 游戏工具箱";
-    public const string VersionText = "1.1.0";
+    public const string VersionText = "2.0.0";
 
     /// <summary>程序所在目录（发布后的根目录）。</summary>
     public static string BaseDir { get; } = AppContext.BaseDirectory;
@@ -14,7 +14,8 @@ public static class AppState
     /// <summary>配置与日志目录，始终放在程序目录下，不写 C 盘。</summary>
     public static string DataDir => Path.Combine(BaseDir, "Data");
     public static string ToolsDir => Path.Combine(BaseDir, "tools");
-    public static string DownloadDir => Path.Combine(DataDir, "downloads");
+    /// <summary>默认下载目录：程序根目录下的「下载」文件夹（不写系统盘）。</summary>
+    public static string DownloadDir => Path.Combine(BaseDir, "下载");
     public static string LogDir => Path.Combine(DataDir, "logs");
     public static string ConfigPath => Path.Combine(DataDir, "config.json");
 

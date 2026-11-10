@@ -64,11 +64,22 @@ public sealed class DownloadTask : INotifyPropertyChanged
 
     public event PropertyChangedEventHandler? PropertyChanged;
 
+    private DateTime _lastProgressRaise = DateTime.MinValue;
+
+    /// <summary>进度始终记录最新值，但属性通知做节流：间隔不足且百分比整数没变时只存值不刷新界面。</summary>
     internal void SetProgress(double percent, string stage, string detail)
     {
-        Percent = Math.Clamp(percent, 0, 100);
+        var clamped = Math.Clamp(percent, 0, 100);
+        var now = DateTime.UtcNow;
+        var due = now - _lastProgressRaise >= TimeSpan.FromMilliseconds(300);
+        var tick = (int)clamped != (int)Percent;
+
+        Percent = clamped;
         StageText = stage;
         DetailText = detail;
+
+        if (!due && !tick) return;
+        _lastProgressRaise = now;
         Raise(nameof(Percent), nameof(StageText), nameof(DetailText), nameof(PercentText));
     }
 
@@ -129,6 +140,7 @@ public static class DownloadCenter
     public static DownloadTask? StartInstaller(ToolItem item)
     {
         if (Find(item.Tool.Id) != null) return null;
+        if (DownloadPathService.Pick() == null) return null;
 
         var task = new DownloadTask(item, "官方安装包", "正在连接官方下载源 ...");
         Tasks.Insert(0, task);
@@ -137,15 +149,29 @@ public static class DownloadCenter
         return task;
     }
 
-    /// <summary>自制工具：后台下载 zip 并解压安装到工具箱目录。</summary>
-    public static DownloadTask? StartInstall(ToolItem item, ReleaseInfo release)
+    /// <summary>自制工具：后台下载 zip 并解压安装（installDir 为安装时选择的目录）。</summary>
+    public static DownloadTask? StartInstall(ToolItem item, ReleaseInfo release, string? installDir = null)
     {
         if (Find(item.Tool.Id) != null) return null;
+        if (DownloadPathService.Pick() == null) return null;
 
         var task = new DownloadTask(item, release.DisplayVersion, $"正在下载 {release.DisplayVersion} ...");
         Tasks.Insert(0, task);
         item.SetBusy(true, $"正在下载 {release.DisplayVersion} ...");
-        _ = RunInstallAsync(task, release);
+        _ = RunInstallAsync(task, release, installDir);
+        return task;
+    }
+
+    /// <summary>便携压缩包（无安装向导）：后台下载并解压到指定目录。</summary>
+    public static DownloadTask? StartPortable(ToolItem item, string? installDir)
+    {
+        if (Find(item.Tool.Id) != null) return null;
+        if (DownloadPathService.Pick() == null) return null;
+
+        var task = new DownloadTask(item, "官方便携包", "正在连接官方下载源 ...");
+        Tasks.Insert(0, task);
+        item.SetBusy(true, "正在连接官方下载源 ...");
+        _ = RunPortableAsync(task, installDir);
         return task;
     }
 
@@ -208,7 +234,7 @@ public static class DownloadCenter
         }
     }
 
-    private static async Task RunInstallAsync(DownloadTask task, ReleaseInfo release)
+    private static async Task RunInstallAsync(DownloadTask task, ReleaseInfo release, string? installDir)
     {
         var item = task.Item;
         var progress = new Progress<DownloadInfo>(info =>
@@ -223,7 +249,7 @@ public static class DownloadCenter
         try
         {
             task.SetStage("正在下载安装包", release.AssetName);
-            await Installer.InstallAsync(item.Tool, release, progress, task.Cts.Token);
+            await Installer.InstallAsync(item.Tool, release, progress, task.Cts.Token, installDir);
 
             task.SetStage("正在解压安装包", "解压完成后即可启动");
             item.SetProgress(100, "正在解压安装包 ...");
@@ -242,6 +268,46 @@ public static class DownloadCenter
             Logger.Error($"{item.Name} 更新失败：{ex.Message}");
             task.Fail(ex.Message);
             AppState.SetStatus($"{item.Name} 更新失败：{ex.Message}");
+        }
+        finally
+        {
+            if (task.IsRunning) task.MarkCancelled();
+            item.SetBusy(false);
+        }
+    }
+
+    private static async Task RunPortableAsync(DownloadTask task, string? installDir)
+    {
+        var item = task.Item;
+        var progress = new Progress<DownloadInfo>(info =>
+        {
+            var detail = info.Total > 0
+                ? $"已下载 {VersionUtil.FormatSize(info.Received)} / {VersionUtil.FormatSize(info.Total)} · {info.SpeedText} · 剩余 {info.EtaText}"
+                : $"已下载 {VersionUtil.FormatSize(info.Received)} · {info.SpeedText}";
+            task.SetProgress(info.Percent, $"正在下载 {item.Name} 官方便携包", detail);
+            item.SetProgress(info.Percent, $"下载 {item.Name} {info.Percent:F0}% · {info.SpeedText} · 剩余 {info.EtaText}");
+        });
+
+        try
+        {
+            task.SetStage("正在下载官方便携包", item.Tool.DirectInstallUrl);
+            var record = await Installer.InstallPortableAsync(item.Tool, progress, task.Cts.Token, installDir);
+
+            task.InstallerPath = record.ExePath;
+            item.Refresh();
+            task.Complete($"{item.Name} 已解压到 {record.InstallDir}");
+            AppState.SetStatus($"{item.Name} 安装完成，可直接启动");
+        }
+        catch (OperationCanceledException)
+        {
+            task.MarkCancelled();
+            AppState.SetStatus($"{item.Name} 下载已取消");
+        }
+        catch (Exception ex)
+        {
+            Logger.Error($"{item.Name} 便携包安装失败：{ex.Message}");
+            task.Fail(ex.Message);
+            AppState.SetStatus($"{item.Name} 安装失败：{ex.Message}");
         }
         finally
         {

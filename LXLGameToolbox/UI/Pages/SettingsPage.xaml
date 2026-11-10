@@ -43,6 +43,30 @@
                         <TextBlock Text="主题色" FontSize="13"/>
                         <WrapPanel x:Name="AccentPanel" Margin="0,10,0,0"/>
                     </StackPanel>
+
+                    <StackPanel Margin="0,16,0,0">
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*"/>
+                                <ColumnDefinition Width="Auto"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="字体大小" FontSize="13"/>
+                                <TextBlock Text="觉得字太小、看久了眼睛累，可以整体调大；会同时放大按钮与列表文字"
+                                           Style="{StaticResource HintText}" Margin="0,4,0,0"/>
+                            </StackPanel>
+                            <WrapPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                                <RadioButton x:Name="FontSmallChip" Content="小" Tag="0.95" GroupName="FontScale"
+                                             Style="{StaticResource FilterChip}" Margin="0,0,8,0" Checked="FontScale_Checked"/>
+                                <RadioButton x:Name="FontNormalChip" Content="标准" Tag="1" GroupName="FontScale"
+                                             Style="{StaticResource FilterChip}" Margin="0,0,8,0" Checked="FontScale_Checked"/>
+                                <RadioButton x:Name="FontLargeChip" Content="大" Tag="1.15" GroupName="FontScale"
+                                             Style="{StaticResource FilterChip}" Margin="0,0,8,0" Checked="FontScale_Checked"/>
+                                <RadioButton x:Name="FontXLargeChip" Content="特大" Tag="1.3" GroupName="FontScale"
+                                             Style="{StaticResource FilterChip}" Checked="FontScale_Checked"/>
+                            </WrapPanel>
+                        </Grid>
+                    </StackPanel>
                 </StackPanel>
             </Border>
 
@@ -85,6 +109,21 @@
                         <CheckBox x:Name="AutoCheckToggle" Grid.Column="1" Style="{StaticResource ToggleSwitch}"
                                   VerticalAlignment="Center" Checked="AutoCheckToggle_Changed"
                                   Unchecked="AutoCheckToggle_Changed"/>
+                    </Grid>
+
+                    <Grid Margin="0,16,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="启动时显示更新日志" FontSize="13"/>
+                            <TextBlock Text="每次打开工具箱都弹窗展示当前版本的更新内容，弹窗内可勾选「不再提示」"
+                                       Style="{StaticResource HintText}" Margin="0,4,0,0"/>
+                        </StackPanel>
+                        <CheckBox x:Name="StartupChangelogToggle" Grid.Column="1" Style="{StaticResource ToggleSwitch}"
+                                  VerticalAlignment="Center" Checked="StartupChangelog_Changed"
+                                  Unchecked="StartupChangelog_Changed"/>
                     </Grid>
 
                     <Separator Margin="0,16"/>
@@ -142,14 +181,153 @@
                                    Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
                     </StackPanel>
 
-                    <StackPanel Orientation="Horizontal" Margin="0,16,0,0">
+                    <StackPanel Margin="0,12,0,0">
+                        <TextBlock Text="默认下载目录" Style="{StaticResource CaptionText}"/>
+                        <TextBlock x:Name="DownloadPathText" Text="—" FontSize="12" Margin="0,4,0,0"
+                                   Foreground="{DynamicResource TextSecondaryBrush}" TextWrapping="Wrap"/>
+                        <TextBlock Text="没有单独设置时，文件会保存到工具箱根目录下的「下载」文件夹。MOD 专区的「下载并安装」不会走保存目录，会直接装进游戏的 MOD 目录。"
+                                   Style="{StaticResource HintText}" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                    </StackPanel>
+
+                    <Grid Margin="0,14,0,0">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="下载前询问保存位置" FontSize="13"/>
+                            <TextBlock Text="开启后每次下载都会弹窗让你选择目录，可勾选「以后都用这个文件夹」彻底关掉询问"
+                                       Style="{StaticResource HintText}" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                        </StackPanel>
+                        <CheckBox x:Name="AskDownloadPathToggle" Grid.Column="1" Style="{StaticResource ToggleSwitch}"
+                                  VerticalAlignment="Center" Margin="12,0,0,0"
+                                  Checked="AskDownloadPath_Changed" Unchecked="AskDownloadPath_Changed"/>
+                    </Grid>
+
+                    <StackPanel Margin="0,16,0,0">
+                        <TextBlock Text="Nexus Mods API Key（可选）" Style="{StaticResource CaptionText}"/>
+                        <TextBox x:Name="NexusKeyBox" Style="{StaticResource PclTextBox}"
+                                 Margin="0,6,0,0" FontSize="12"/>
+                        <TextBlock Text="在 Nexus 账号的 Preferences → API Key 页面生成并粘贴到这里。填入后工具会尝试在内部直接下载 Nexus 的 MOD；官方只对 Premium 会员提供直连地址，免费账号仍会提示去来源页下载。"
+                                   Style="{StaticResource HintText}" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                        <WrapPanel Margin="0,8,0,0">
+                            <Button Style="{StaticResource SoftButton}" Content="保存 API Key" Padding="14,6"
+                                    Click="SaveNexusKey_Click"/>
+                            <Button Style="{StaticResource GhostButton}" Content="清除" Padding="14,6"
+                                    Margin="8,0,0,0" Click="ClearNexusKey_Click"/>
+                        </WrapPanel>
+                    </StackPanel>
+
+                    <StackPanel Margin="0,16,0,0">
+                        <TextBlock Text="CurseForge API Key（可选，用于收录全部 MOD）" Style="{StaticResource CaptionText}"/>
+                        <TextBox x:Name="CurseForgeKeyBox" Style="{StaticResource PclTextBox}"
+                                 Margin="0,6,0,0" FontSize="12"/>
+                        <TextBlock Text="在 console.curseforge.com 免费申请个人 API Key 后粘贴到这里。为什么要填：官方接口查询和下载都必须带 Key，没填时只能显示内置精选、大部分条目只能「前往下载」。填一次即可，一个 Key 对所有游戏通用，不用逐款申请；填入后每个游戏的 MOD 专区会分页列出全部 MOD，绝大多数可以直接在工具内下载并安装。"
+                                   Style="{StaticResource HintText}" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                        <WrapPanel Margin="0,8,0,0">
+                            <Button Style="{StaticResource SoftButton}" Content="保存 API Key" Padding="14,6"
+                                    Click="SaveCurseForgeKey_Click"/>
+                            <Button Style="{StaticResource GhostButton}" Content="清除" Padding="14,6"
+                                    Margin="8,0,0,0" Click="ClearCurseForgeKey_Click"/>
+                            <Button x:Name="CurseForgeGuideButton" Style="{StaticResource GhostButton}"
+                                    Content="查看获取教程" Padding="14,6" Margin="8,0,0,0"
+                                    Click="ToggleCurseForgeGuide_Click"/>
+                        </WrapPanel>
+
+                        <Border x:Name="CurseForgeGuidePanel" Style="{StaticResource FlatCard}"
+                                Padding="14" Margin="0,10,0,0" Visibility="Collapsed">
+                            <StackPanel>
+                                <TextBlock Text="CurseForge API Key 获取教程（免费，约 3 分钟）"
+                                           Style="{StaticResource CardTitleText}"/>
+                                <TextBlock Style="{StaticResource HintText}" TextWrapping="Wrap"
+                                           LineHeight="20" Margin="0,8,0,0">
+                                    <Run Text="第 1 步：用浏览器打开 console.curseforge.com，点右上角「Sign in」，用 CurseForge 或 Twitch 账号登录；没有账号就免费注册并验证邮箱。"/>
+                                    <LineBreak/><LineBreak/>
+                                    <Run Text="第 2 步：登录后点页面上方的「API Keys」（API 密钥），再点「Create API Key」创建。"/>
+                                    <LineBreak/><LineBreak/>
+                                    <Run Text="第 3 步：名称随便填，例如「LXL 游戏工具箱」，其余选项按页面默认值即可，确认创建。"/>
+                                    <LineBreak/><LineBreak/>
+                                    <Run Text="第 4 步：页面会显示一串很长的 Key（形如 $2a$10$ 开头的字符）。点复制按钮存到记事本——这串 Key 只显示一次，关掉页面就看不到了，丢了只能删掉重建。"/>
+                                    <LineBreak/><LineBreak/>
+                                    <Run Text="第 5 步：回到工具箱左侧「设置」，把 Key 粘贴到上面的「CurseForge API Key」输入框，点「保存 API Key」。"/>
+                                    <LineBreak/><LineBreak/>
+                                    <Run Text="第 6 步：打开左侧「MOD 下载」→ 选任意游戏 → 来源保持「全部」，列表就会变成分页的全部 MOD，卡片上会显示「直接下载」。"/>
+                                    <LineBreak/><LineBreak/>
+                                    <Run Text="常见问题："/>
+                                    <LineBreak/>
+                                    <Run Text="· Key 完全免费，不需要 CurseForge 会员，只保存在本机 Data\config.json，不会上传。"/>
+                                    <LineBreak/>
+                                    <Run Text="· 保存后仍提示未填写：检查是否粘贴了多余空格、是否点了「保存 API Key」，然后重启工具箱再试。"/>
+                                    <LineBreak/>
+                                    <Run Text="· 提示读取失败：多半是网络访问不了 api.curseforge.com，工具箱会自动读取 Windows 系统代理；先用浏览器确认能打开 curseforge.com。"/>
+                                    <LineBreak/>
+                                    <Run Text="· Key 泄露了：回到同一个 API Keys 页面删除后重新创建，再把新 Key 保存到工具箱。"/>
+                                </TextBlock>
+                                <Button Style="{StaticResource OutlineButton}" Content="打开 CurseForge 开发者控制台"
+                                        Padding="14,6" HorizontalAlignment="Left" Margin="0,12,0,0"
+                                        Click="OpenCurseForgeConsole_Click"/>
+                            </StackPanel>
+                        </Border>
+                    </StackPanel>
+
+                    <!-- 机翻引擎：不填走免费引擎链，填了官方 Key 优先走官方接口 -->
+                    <StackPanel Margin="0,16,0,0">
+                        <TextBlock Text="机翻引擎（MOD 名称 / 简介 / MOD 汉化共用）" Style="{StaticResource CaptionText}"/>
+                        <ComboBox x:Name="TranslateEngineCombo" Style="{StaticResource PclComboBox}"
+                                  Margin="0,6,0,0" FontSize="12" SelectionChanged="TranslateEngine_Changed">
+                            <ComboBoxItem Content="自动（免费引擎链：有道 → Bing → MyMemory → Google）" Tag="auto"/>
+                            <ComboBoxItem Content="百度翻译（需 APP ID + 密钥）" Tag="baidu"/>
+                            <ComboBoxItem Content="DeepL（需 API Key，长文本质量最好）" Tag="deepl"/>
+                            <ComboBoxItem Content="有道智云（需应用 ID + 密钥）" Tag="youdao"/>
+                        </ComboBox>
+                        <TextBlock Text="不配置官方 Key 时始终走免费引擎链；配置后优先走官方接口，失败自动回落免费链。"
+                                   Style="{StaticResource HintText}" Margin="0,4,0,0" TextWrapping="Wrap"/>
+
+                        <StackPanel x:Name="BaiduKeyPanel" Margin="0,10,0,0" Visibility="Collapsed">
+                            <TextBox x:Name="BaiduAppIdBox" Style="{StaticResource PclTextBox}" FontSize="12"
+                                     ToolTip="百度翻译 APP ID"/>
+                            <TextBox x:Name="BaiduKeyBox" Style="{StaticResource PclTextBox}" FontSize="12"
+                                     Margin="0,6,0,0" ToolTip="百度翻译密钥"/>
+                            <TextBlock Text="百度翻译开放平台（fanyi-api.baidu.com）→ 开发者服务 → 通用文本翻译，免费额度每月 100 万字符。"
+                                       Style="{StaticResource HintText}" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                        </StackPanel>
+
+                        <StackPanel x:Name="DeepLKeyPanel" Margin="0,10,0,0" Visibility="Collapsed">
+                            <TextBox x:Name="DeepLKeyBox" Style="{StaticResource PclTextBox}" FontSize="12"
+                                     ToolTip="DeepL API Key"/>
+                            <TextBlock Text="DeepL API Free（deepl.com/pro-api）注册即得 auth_key，免费额度每月 50 万字符。"
+                                       Style="{StaticResource HintText}" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                        </StackPanel>
+
+                        <StackPanel x:Name="YoudaoKeyPanel" Margin="0,10,0,0" Visibility="Collapsed">
+                            <TextBox x:Name="YoudaoAppIdBox" Style="{StaticResource PclTextBox}" FontSize="12"
+                                     ToolTip="有道智云应用 ID"/>
+                            <TextBox x:Name="YoudaoKeyBox" Style="{StaticResource PclTextBox}" FontSize="12"
+                                     Margin="0,6,0,0" ToolTip="有道智云应用密钥"/>
+                            <TextBlock Text="有道智云（ai.youdao.com）→ 自然语言翻译服务，新用户有免费额度。"
+                                       Style="{StaticResource HintText}" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                        </StackPanel>
+
+                        <WrapPanel Margin="0,8,0,0">
+                            <Button Style="{StaticResource SoftButton}" Content="保存机翻设置" Padding="14,6"
+                                    Click="SaveTranslate_Click"/>
+                            <Button Style="{StaticResource GhostButton}" Content="清除全部 Key" Padding="14,6"
+                                    Margin="8,0,0,0" Click="ClearTranslate_Click"/>
+                        </WrapPanel>
+                    </StackPanel>
+
+                    <WrapPanel Orientation="Horizontal" Margin="0,16,0,0">
                         <Button Style="{StaticResource OutlineButton}" Content="打开数据目录" Padding="14,7"
                                 Click="OpenData_Click"/>
                         <Button Style="{StaticResource OutlineButton}" Content="打开工具目录" Padding="14,7"
-                                Margin="8,0,0,0" Click="OpenTools_Click"/>
-                        <Button Style="{StaticResource GhostButton}" Content="清空下载缓存" Margin="8,0,0,0"
+                                Margin="0,0,0,8" Click="OpenTools_Click"/>
+                        <Button Style="{StaticResource OutlineButton}" Content="更改下载目录" Padding="14,7"
+                                Margin="8,0,8,8" Click="PickDownloadDir_Click"/>
+                        <Button Style="{StaticResource GhostButton}" Content="恢复默认下载目录" Margin="0,0,8,8"
+                                Click="ResetDownloadDir_Click"/>
+                        <Button Style="{StaticResource GhostButton}" Content="清空下载缓存" Margin="0,0,0,8"
                                 Click="ClearCache_Click"/>
-                    </StackPanel>
+                    </WrapPanel>
                 </StackPanel>
             </Border>
         </StackPanel>

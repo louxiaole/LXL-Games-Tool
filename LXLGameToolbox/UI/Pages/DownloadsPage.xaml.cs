@@ -14,10 +14,23 @@ public partial class DownloadsPage : UserControl
     {
         InitializeComponent();
         TaskList.ItemsSource = DownloadCenter.Tasks;
+        Loaded += OnPageLoaded;
+        Unloaded += OnPageUnloaded;
+        UpdateEmpty();
+    }
+
+    // 页面被主窗口缓存复用：进入时订阅、离开时全部取消，避免隐藏页面常驻响应进度事件
+    private void OnPageLoaded(object sender, RoutedEventArgs e)
+    {
         DownloadCenter.Tasks.CollectionChanged += OnTasksCollectionChanged;
         foreach (var task in DownloadCenter.Tasks) task.PropertyChanged += OnTaskChanged;
         UpdateEmpty();
-        Unloaded += (_, _) => DownloadCenter.Tasks.CollectionChanged -= OnTasksCollectionChanged;
+    }
+
+    private void OnPageUnloaded(object sender, RoutedEventArgs e)
+    {
+        DownloadCenter.Tasks.CollectionChanged -= OnTasksCollectionChanged;
+        foreach (var task in DownloadCenter.Tasks) task.PropertyChanged -= OnTaskChanged;
     }
 
     private void OnTasksCollectionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
@@ -75,7 +88,7 @@ public partial class DownloadsPage : UserControl
         }
     }
 
-    private void OpenFolder_Click(object sender, RoutedEventArgs e) => OpenFolder(AppState.DownloadDir);
+    private void OpenFolder_Click(object sender, RoutedEventArgs e) => OpenFolder(ConfigStore.DownloadDir);
 
     private void Clear_Click(object sender, RoutedEventArgs e) => DownloadCenter.RemoveFinished();
 

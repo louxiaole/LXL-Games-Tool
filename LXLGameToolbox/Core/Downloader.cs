@@ -54,18 +54,22 @@ public static class Downloader
         return client;
     }
 
-    /// <summary>按当前配置生成下载源顺序：直连 GitHub → 各加速镜像。</summary>
+    /// <summary>按当前配置生成下载源顺序：直连 GitHub → 各加速镜像；非 GitHub 地址只用直连。</summary>
     public static IReadOnlyList<string> BuildSources(string url)
     {
+        var isGitHub = url.Contains("github.com", StringComparison.OrdinalIgnoreCase)
+                       || url.Contains("githubusercontent.com", StringComparison.OrdinalIgnoreCase);
+        if (!isGitHub) return new[] { url };
+
         var mode = ConfigStore.Current.DownloadMode;
         if (mode == "github") return new[] { url };
         if (mode == "proxy") return Mirrors.Select(mirror => mirror + url).ToList();
         return new[] { url }.Concat(Mirrors.Select(mirror => mirror + url)).ToList();
     }
 
-    /// <summary>依次尝试各下载源，成功后返回本地文件路径；文件必须是有效 zip。</summary>
+    /// <summary>依次尝试各下载源，成功后返回本地文件路径；默认校验 zip，单文件资产可关闭校验。</summary>
     public static async Task<string> DownloadAsync(string url, string targetPath,
-        IProgress<DownloadInfo>? progress = null, CancellationToken token = default)
+        IProgress<DownloadInfo>? progress = null, CancellationToken token = default, bool requireZip = true)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
         var errors = new List<string>();
@@ -89,10 +93,17 @@ public static class Downloader
 
                 await StreamToFileAsync(response, tempPath, progress, token);
 
-                if (!LooksLikeZip(tempPath))
+                if (requireZip && !LooksLikeZip(tempPath))
                 {
                     File.Delete(tempPath);
                     errors.Add($"{source} 返回的不是有效压缩包");
+                    continue;
+                }
+
+                if (!requireZip && LooksLikeHtml(tempPath))
+                {
+                    File.Delete(tempPath);
+                    errors.Add($"{source} 返回的是网页而不是文件");
                     continue;
                 }
 
@@ -116,9 +127,10 @@ public static class Downloader
         throw new IOException("全部下载源均失败：" + string.Join(" | ", errors));
     }
 
-    /// <summary>下载第三方安装包：校验 MZ 头；若地址返回的是下载页，则解析其中的 exe 直链。</summary>
+    /// <summary>下载第三方安装包：校验 MZ 头；若地址返回的是下载页，则解析其中的 exe 直链。isZip 时校验 zip 头。</summary>
     public static async Task<string> DownloadInstallerAsync(string url, string targetPath,
-        IProgress<DownloadInfo>? progress = null, CancellationToken token = default, string referer = "")
+        IProgress<DownloadInfo>? progress = null, CancellationToken token = default, string referer = "",
+        bool isZip = false)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(targetPath)!);
         var current = url;
@@ -139,6 +151,15 @@ public static class Downloader
                     throw new IOException($"下载失败：{current} 返回 {(int)response.StatusCode}");
 
                 await StreamToFileAsync(response, tempPath, progress, token);
+            }
+
+            if (isZip)
+            {
+                if (!LooksLikeZip(tempPath))
+                    throw new IOException("官方压缩包校验失败，可能下载不完整，请重试。");
+                File.Move(tempPath, targetPath, true);
+                Logger.Info($"便携包下载完成：{targetPath}（{VersionUtil.FormatSize(new FileInfo(targetPath).Length)}）");
+                return targetPath;
             }
 
             if (LooksLikeExe(tempPath))
@@ -257,6 +278,23 @@ public static class Downloader
         catch
         {
             return false;
+        }
+    }
+
+    /// <summary>单文件资产下载后简单排除网页（镜像返回错误页时会以 &lt; 开头）。</summary>
+    private static bool LooksLikeHtml(string path)
+    {
+        try
+        {
+            using var stream = File.OpenRead(path);
+            if (stream.Length < 2) return true;
+            var head = new byte[2];
+            _ = stream.Read(head, 0, 2);
+            return head[0] == (byte)'<' || head[0] == 0xEF;
+        }
+        catch
+        {
+            return true;
         }
     }
 }

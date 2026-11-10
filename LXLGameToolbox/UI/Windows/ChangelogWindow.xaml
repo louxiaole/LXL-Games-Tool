@@ -2,9 +2,10 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:shell="clr-namespace:System.Windows.Shell;assembly=PresentationFramework"
-        Title="更新内容" Width="520" Height="440" MinWidth="460" MinHeight="340"
+        Title="更新内容" Width="560" MinWidth="480" MinHeight="300" MaxHeight="560"
+        SizeToContent="Height"
         WindowStartupLocation="CenterScreen" WindowStyle="None" ResizeMode="CanResize"
-        Background="{DynamicResource WindowBackgroundBrush}" SnapsToDevicePixels="True"
+        Background="{DynamicResource OpaqueBackgroundBrush}" SnapsToDevicePixels="True"
         UseLayoutRounding="True">
 
     <shell:WindowChrome.WindowChrome>
@@ -53,12 +54,21 @@
 
         <Border Grid.Row="2" Background="{DynamicResource SurfaceGlassBrush}"
                 BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0">
-            <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="24,12,24,14">
-                <Button Style="{StaticResource OutlineButton}" Content="查看完整更新日志" Padding="14,7"
-                        Click="OpenLog_Click"/>
-                <Button Style="{StaticResource PrimaryButton}" Content="知道了" Padding="18,7" Margin="8,0,0,0"
-                        Click="Close_Click"/>
-            </StackPanel>
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <CheckBox x:Name="DontShowAgainBox" Content="不再提示" FontSize="12" Margin="24,0,0,0"
+                          VerticalAlignment="Center" Foreground="{DynamicResource TextSecondaryBrush}"
+                          ToolTip="勾选后每次打开工具不再弹窗，可在设置页重新开启"/>
+                <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Right" Margin="24,12,24,14">
+                    <Button Style="{StaticResource OutlineButton}" Content="查看完整更新日志" Padding="14,7"
+                            Click="OpenLog_Click"/>
+                    <Button Style="{StaticResource PrimaryButton}" Content="知道了" Padding="18,7" Margin="8,0,0,0"
+                            Click="Close_Click"/>
+                </StackPanel>
+            </Grid>
         </Border>
     </Grid>
 </Window>

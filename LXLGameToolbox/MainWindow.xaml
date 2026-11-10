@@ -45,8 +45,22 @@
                 <Border Style="{StaticResource Badge}" Background="{DynamicResource AccentLightBrush}" Margin="8,0,0,0" Padding="6,1">
                     <TextBlock Text="{x:Static core:AppState.VersionText}" FontSize="10" Foreground="{DynamicResource AccentTextBrush}"/>
                 </Border>
+                <Button x:Name="UpdateBadgeButton" Margin="6,0,0,0" Padding="8,1" Cursor="Hand"
+                        Visibility="Collapsed" Click="UpdateBadge_Click"
+                        ToolTip="发现新版本，点击查看更新内容" AutomationProperties.Name="发现新版本">
+                    <Button.Template>
+                        <ControlTemplate TargetType="Button">
+                            <Border Background="{DynamicResource AccentLightBrush}" CornerRadius="5"
+                                    Padding="{TemplateBinding Padding}">
+                                <ContentPresenter VerticalAlignment="Center"/>
+                            </Border>
+                        </ControlTemplate>
+                    </Button.Template>
+                    <TextBlock x:Name="UpdateBadgeText" FontSize="10" Text="发现新版本"
+                               Foreground="{DynamicResource AccentTextBrush}"/>
+                </Button>
                 <Border Width="1" Height="14" Background="{DynamicResource BorderBrush}" Margin="14,0,0,0"/>
-                <TextBlock Text="小乐自制工具 · 游戏修改器 · 联机工具 · 磁盘工具 · 游戏辅助" Margin="14,0,0,0" FontSize="12"
+                <TextBlock Text="游戏工具 · 修改器 · 联机 · 磁盘 · 性能监测 · MOD 下载" Margin="14,0,0,0" FontSize="12"
                            Foreground="{DynamicResource TextTertiaryBrush}" VerticalAlignment="Center"/>
             </StackPanel>
 
@@ -73,24 +87,44 @@
                 <StackPanel VerticalAlignment="Top" HorizontalAlignment="Center" Margin="0,12,0,0">
                     <RadioButton x:Name="NavTools" Style="{StaticResource SidebarNavButton}" Content="&#xE90F;"
                                  Tag="tools" ToolTip="工具箱" AutomationProperties.Name="工具箱"
-                                 Checked="Nav_Checked"/>
+                                 Checked="Nav_Checked" Click="Nav_Click"/>
+                    <RadioButton x:Name="NavMods" Style="{StaticResource SidebarNavButton}" Content="MOD"
+                                 FontFamily="Microsoft YaHei UI" FontSize="12" FontWeight="Bold"
+                                 Tag="mods" ToolTip="MOD 下载" AutomationProperties.Name="MOD 下载"
+                                 Checked="Nav_Checked" Click="Nav_Click" Margin="0,6,0,0"/>
+                    <RadioButton x:Name="NavLocalize" Style="{StaticResource SidebarNavButton}" Content="&#xE774;"
+                                 Tag="localize" ToolTip="MOD 汉化" AutomationProperties.Name="MOD 汉化"
+                                 Checked="Nav_Checked" Click="Nav_Click" Margin="0,6,0,0"/>
+                    <RadioButton x:Name="NavGames" Style="{StaticResource SidebarNavButton}" Content="&#xE7FC;"
+                                 Tag="games" ToolTip="我的游戏" AutomationProperties.Name="我的游戏"
+                                 Checked="Nav_Checked" Click="Nav_Click" Margin="0,6,0,0"/>
                     <RadioButton x:Name="NavDownloads" Style="{StaticResource SidebarNavButton}" Content="&#xE896;"
                                  Tag="downloads" ToolTip="下载中心" AutomationProperties.Name="下载中心"
-                                 Checked="Nav_Checked" Margin="0,6,0,0"/>
+                                 Checked="Nav_Checked" Click="Nav_Click" Margin="0,6,0,0"/>
                     <RadioButton x:Name="NavLog" Style="{StaticResource SidebarNavButton}" Content="&#xE81C;"
                                  Tag="log" ToolTip="更新日志" AutomationProperties.Name="更新日志"
-                                 Checked="Nav_Checked" Margin="0,6,0,0"/>
+                                 Checked="Nav_Checked" Click="Nav_Click" Margin="0,6,0,0"/>
                     <RadioButton x:Name="NavSettings" Style="{StaticResource SidebarNavButton}" Content="&#xE713;"
                                  Tag="settings" ToolTip="设置" AutomationProperties.Name="设置"
-                                 Checked="Nav_Checked" Margin="0,6,0,0"/>
+                                 Checked="Nav_Checked" Click="Nav_Click" Margin="0,6,0,0"/>
                     <RadioButton x:Name="NavAbout" Style="{StaticResource SidebarNavButton}" Content="&#xE946;"
                                  Tag="about" ToolTip="关于" AutomationProperties.Name="关于"
-                                 Checked="Nav_Checked"/>
+                                 Checked="Nav_Checked" Click="Nav_Click" Margin="0,6,0,0"/>
+                    <RadioButton x:Name="NavSponsor" Style="{StaticResource SidebarNavButton}" Content="&#xEB51;"
+                                 Tag="sponsor" ToolTip="赞助支持" AutomationProperties.Name="赞助支持"
+                                 Checked="Nav_Checked" Click="Nav_Click" Margin="0,6,0,0"/>
                 </StackPanel>
             </Border>
 
-            <!-- 页面容器 -->
-            <ContentControl x:Name="PageHost" Grid.Column="1" Margin="20,16,20,12" Focusable="False"/>
+            <!-- 页面容器：整块可向左收起，露出后面的背景 -->
+            <Border Grid.Column="1" ClipToBounds="True">
+                <ContentControl x:Name="PageHost" Margin="20,16,20,12" Focusable="False"
+                                RenderTransformOrigin="0.5,0.5">
+                    <ContentControl.RenderTransform>
+                        <TranslateTransform x:Name="PageSlide"/>
+                    </ContentControl.RenderTransform>
+                </ContentControl>
+            </Border>
         </Grid>
 
         <!-- 状态栏 -->

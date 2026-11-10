@@ -10,6 +10,9 @@ public sealed class InstallRecord
 {
     public string Version { get; set; } = "";
     public string ExePath { get; set; } = "";
+
+    /// <summary>实际的安装目录（用户可以在安装时自己选择）。</summary>
+    public string InstallDir { get; set; } = "";
     public string InstalledAt { get; set; } = "";
     public string AssetName { get; set; } = "";
 }
@@ -36,32 +39,57 @@ public static class Installer
         }
     }
 
+    /// <summary>
+    /// 下载 Release zip 并解压安装。installDir 为空时装到默认的 tools\{id}。
+    /// </summary>
     public static async Task<InstallRecord> InstallAsync(ToolDefinition tool, ReleaseInfo release,
-        IProgress<DownloadInfo>? progress = null, CancellationToken token = default)
+        IProgress<DownloadInfo>? progress = null, CancellationToken token = default,
+        string? installDir = null)
     {
         if (!release.HasAsset)
             throw new InvalidOperationException("该版本没有提供 zip 安装包，请前往 Release 页面手动下载。");
 
-        var directory = ToolDir(tool);
-        Directory.CreateDirectory(directory);
+        var targetDir = string.IsNullOrWhiteSpace(installDir)
+            ? ToolDir(tool)
+            : Path.GetFullPath(installDir);
+        var recordDir = ToolDir(tool);
+        Directory.CreateDirectory(targetDir);
+        Directory.CreateDirectory(recordDir);
 
         var versionText = VersionUtil.Normalize(release.Tag);
-        var zipPath = Path.Combine(AppState.DownloadDir, $"{tool.Id}-{versionText}.zip");
+        var zipPath = Path.Combine(DownloadPrefs.DownloadDir, $"{tool.Id}-{versionText}.zip");
 
         AppState.SetStatus($"正在下载 {tool.Name} {release.Tag} ...");
         await DownloadAsync(tool, release, zipPath, progress, token);
 
         AppState.SetStatus($"正在解压 {tool.Name} ...");
-        Logger.Info($"解压 {zipPath} → {directory}");
-        ZipFile.ExtractToDirectory(zipPath, directory, true);
+        Logger.Info($"解压 {zipPath} → {targetDir}");
+        ZipFile.ExtractToDirectory(zipPath, targetDir, true);
 
-        var exePath = FindExe(directory, tool.ExeName)
-                      ?? throw new FileNotFoundException($"安装包内未找到 {tool.ExeName}，请检查 Release 资源。");
+        var exePath = FindExe(targetDir, tool.ExeName)
+                      ?? throw new FileNotFoundException(
+                          $"安装包内未找到 {tool.ExeName}，请换个安装目录后重试。");
+
+        // 文件名带版本号（通配符）时，装完删掉同目录的旧版本，避免每次更新都留一份完整程序
+        if (tool.ExeName.Contains('*'))
+        {
+            var folder = Path.GetDirectoryName(exePath);
+            if (!string.IsNullOrEmpty(folder))
+            {
+                foreach (var old in Directory.GetFiles(folder, tool.ExeName))
+                {
+                    if (string.Equals(old, exePath, StringComparison.OrdinalIgnoreCase)) continue;
+                    try { File.Delete(old); }
+                    catch (Exception ex) { Logger.Info($"清理旧版本程序失败：{ex.Message}"); }
+                }
+            }
+        }
 
         var record = new InstallRecord
         {
             Version = versionText,
             ExePath = exePath,
+            InstallDir = Path.GetDirectoryName(exePath) ?? targetDir,
             InstalledAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm"),
             AssetName = release.AssetName
         };
@@ -76,8 +104,94 @@ public static class Installer
 
     // ---------- 第三方软件：下载官方安装包并启动安装 ----------
 
+    public static string PortableZipPath(ToolDefinition tool) =>
+        Path.Combine(DownloadPrefs.DownloadDir, $"{tool.Id}-portable.zip");
+
+    /// <summary>
+    /// 便携压缩包（无安装向导）的官方包：下载 → 解压到用户选择的目录 → 记录安装位置。
+    /// 每次都重新下载，保证拿到官方最新版本。
+    /// </summary>
+    public static async Task<InstallRecord> InstallPortableAsync(ToolDefinition tool,
+        IProgress<DownloadInfo>? progress = null, CancellationToken token = default,
+        string? installDir = null)
+    {
+        if (!tool.CanDirectInstall)
+            throw new InvalidOperationException("该软件没有提供官方直链，请前往官网下载。");
+
+        var targetDir = string.IsNullOrWhiteSpace(installDir)
+            ? ToolDir(tool)
+            : Path.GetFullPath(installDir);
+        var recordDir = ToolDir(tool);
+        Directory.CreateDirectory(targetDir);
+        Directory.CreateDirectory(recordDir);
+
+        var zipPath = PortableZipPath(tool);
+        if (File.Exists(zipPath))
+        {
+            try { File.Delete(zipPath); }
+            catch (Exception ex) { Logger.Info($"删除旧便携包失败：{ex.Message}"); }
+        }
+
+        AppState.SetStatus($"正在下载 {tool.Name} 官方便携包 ...");
+        await Downloader.DownloadInstallerAsync(tool.DirectInstallUrl, zipPath, progress, token,
+            tool.DownloadReferer, isZip: true);
+
+        AppState.SetStatus($"正在解压 {tool.Name} ...");
+        Logger.Info($"解压 {zipPath} → {targetDir}");
+        ZipFile.ExtractToDirectory(zipPath, targetDir, true);
+        FlattenSingleFolder(targetDir);
+
+        var exePath = FindExe(targetDir, tool.ExeName)
+                      ?? throw new FileNotFoundException(
+                          $"压缩包内未找到 {tool.ExeName}，请换个安装目录后重试。");
+
+        var record = new InstallRecord
+        {
+            Version = "官方最新版",
+            ExePath = exePath,
+
+            // 便携包没有安装向导，整个目录都是工具箱解压出来的，卸载时直接删掉用户选的目录
+            InstallDir = targetDir,
+            InstalledAt = DateTime.Now.ToString("yyyy-MM-dd HH:mm"),
+            AssetName = Path.GetFileName(zipPath)
+        };
+        File.WriteAllText(RecordPath(tool),
+            JsonSerializer.Serialize(record, new JsonSerializerOptions { WriteIndented = true }));
+
+        Logger.Info($"{tool.Name} 便携版安装完成：{exePath}");
+        AppState.SetStatus($"{tool.Name} 安装完成");
+        LocalScanner.Invalidate();
+        return record;
+    }
+
+    /// <summary>压缩包只有一个顶层文件夹时上提一层，避免出现 MTool\MTool 这样的双层目录。</summary>
+    private static void FlattenSingleFolder(string dir)
+    {
+        try
+        {
+            var dirs = Directory.GetDirectories(dir);
+            var files = Directory.GetFiles(dir);
+            if (dirs.Length != 1 || files.Length > 0) return;
+
+            var inner = dirs[0];
+            foreach (var sub in Directory.GetFileSystemEntries(inner))
+            {
+                var target = Path.Combine(dir, Path.GetFileName(sub));
+                if (Directory.Exists(sub)) Directory.Move(sub, target);
+                else File.Move(sub, target);
+            }
+
+            Directory.Delete(inner);
+            Logger.Info($"解压结果已去除多余的一层目录：{inner}");
+        }
+        catch (Exception ex)
+        {
+            Logger.Info($"整理解压目录失败（不影响使用）：{ex.Message}");
+        }
+    }
+
     public static string ThirdPartyInstallerPath(ToolDefinition tool) =>
-        Path.Combine(AppState.DownloadDir, $"{tool.Id}-setup.exe");
+        Path.Combine(DownloadPrefs.DownloadDir, $"{tool.Id}-setup.exe");
 
     /// <summary>缓存安装包的有效期，超过后重新下载，确保拿到的是官方最新版。</summary>
     public static readonly TimeSpan InstallerCacheAge = TimeSpan.FromDays(7);
@@ -180,10 +294,17 @@ public static class Installer
 
     private static string? FindExe(string root, string exeName)
     {
+        if (exeName.Length == 0) return null;
+
         var direct = Path.Combine(root, exeName);
         if (File.Exists(direct)) return direct;
 
         var files = Directory.GetFiles(root, exeName, SearchOption.AllDirectories);
-        return files.OrderBy(path => path.Length).FirstOrDefault();
+        if (files.Length == 0) return null;
+
+        // 文件名带通配符（如「小乐商店百科*.exe」）说明每次发版文件名都带版本号，取最新写入的那个
+        return exeName.Contains('*')
+            ? files.OrderByDescending(File.GetLastWriteTime).FirstOrDefault()
+            : files.OrderBy(path => path.Length).FirstOrDefault();
     }
 }

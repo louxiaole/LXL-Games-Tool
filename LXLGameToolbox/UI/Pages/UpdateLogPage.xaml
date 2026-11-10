@@ -31,8 +31,10 @@
                                    TextWrapping="Wrap" Foreground="{DynamicResource TextSecondaryBrush}"/>
                     </StackPanel>
                     <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Button x:Name="NotesButton" Style="{StaticResource GhostButton}" Content="本次更新内容"
+                                Padding="14,7" Click="Notes_Click"/>
                         <Button x:Name="CheckButton" Style="{StaticResource OutlineButton}" Content="检查更新"
-                                Padding="14,7" Click="Check_Click"/>
+                                Padding="14,7" Margin="8,0,0,0" Click="Check_Click"/>
                         <Button x:Name="UpdateButton" Style="{StaticResource PrimaryButton}" Content="立即更新"
                                 Padding="16,7" Margin="8,0,0,0" Click="Update_Click" Visibility="Collapsed"/>
                     </StackPanel>

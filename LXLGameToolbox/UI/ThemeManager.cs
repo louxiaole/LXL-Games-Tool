@@ -1,5 +1,6 @@
 using System.IO;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Media.Imaging;
@@ -71,9 +72,10 @@ public static class ThemeManager
         ["BorderStrongBrush"] = Color.FromRgb(0x3A, 0x3F, 0x49),
         ["HoverBrush"] = Color.FromRgb(0x28, 0x2C, 0x34),
         ["PressedBrush"] = Color.FromRgb(0x32, 0x37, 0x42),
-        ["TextPrimaryBrush"] = Color.FromRgb(0xEC, 0xEF, 0xF4),
-        ["TextSecondaryBrush"] = Color.FromRgb(0xA6, 0xAD, 0xBB),
-        ["TextTertiaryBrush"] = Color.FromRgb(0x72, 0x7A, 0x88),
+        // 深色底上把文字整体提亮，避免小字号或壁纸背景发灰看不清
+        ["TextPrimaryBrush"] = Colors.White,
+        ["TextSecondaryBrush"] = Color.FromRgb(0xE4, 0xE9, 0xF2),
+        ["TextTertiaryBrush"] = Color.FromRgb(0xC7, 0xCF, 0xDD),
         ["SuccessBrush"] = Color.FromRgb(0x34, 0xC7, 0x7B),
         ["SuccessLightBrush"] = Color.FromArgb(0x1F, 0x34, 0xC7, 0x7B),
         ["WarningBrush"] = Color.FromRgb(0xF0, 0xB4, 0x4C),
@@ -91,10 +93,20 @@ public static class ThemeManager
         new() { Id = "bg-miku", Name = "初音夜景" },
         new() { Id = "bg-night", Name = "雨夜霓虹" },
         new() { Id = "bg-galaxy", Name = "星河山丘" },
+        new() { Id = "bg-hoshino", Name = "星野少女" },
+        new() { Id = "bg-festival", Name = "夏夜花火" },
         new() { Id = "bg-sunset", Name = "黄昏海边" },
         new() { Id = "bg-forest", Name = "森野晨光" },
+        new() { Id = "bg-shrine", Name = "樱色神社" },
         new() { Id = "bg-snow", Name = "雪国村落" },
-        new() { Id = "bg-ocean", Name = "深海蓝光" }
+        new() { Id = "bg-ocean", Name = "深海蓝光" },
+        // 热门动漫人物主题
+        new() { Id = "bg-miku-stage", Name = "初音未来·演唱会" },
+        new() { Id = "bg-rem", Name = "蕾姆·月夜森林" },
+        new() { Id = "bg-asuna", Name = "亚丝娜·城堡" },
+        new() { Id = "bg-kurumi", Name = "时崎狂三·时钟塔" },
+        new() { Id = "bg-nezuko", Name = "祢豆子·紫藤夜" },
+        new() { Id = "bg-zero-two", Name = "02·樱花黄昏" }
     };
 
     public static readonly IReadOnlyList<ThemePreset> Presets = new List<ThemePreset>
@@ -102,13 +114,24 @@ public static class ThemeManager
         new() { Id = "default", Name = "清透蓝", Description = "浅色 · 无背景", AccentHex = "#2E7CF6" },
         new() { Id = "sakura", Name = "樱花少女", Description = "浅色 · 樱花", AccentHex = "#EC5F9C", BackgroundId = "bg-sakura" },
         new() { Id = "miku", Name = "初音未来", Description = "浅色 · 初音", AccentHex = "#20B8AE", BackgroundId = "bg-miku" },
+        new() { Id = "shrine", Name = "樱色神社", Description = "浅色 · 神社", AccentHex = "#E86A8E", BackgroundId = "bg-shrine" },
         new() { Id = "galaxy", Name = "星河幻想", Description = "深色 · 星河", AccentHex = "#A06CFF", Dark = true, BackgroundId = "bg-galaxy" },
+        new() { Id = "hoshino", Name = "星野少女", Description = "深色 · 星野", AccentHex = "#8E7CFF", Dark = true, BackgroundId = "bg-hoshino" },
         new() { Id = "night", Name = "雨夜霓虹", Description = "深色 · 雨夜", AccentHex = "#6C8CFF", Dark = true, BackgroundId = "bg-night" },
+        new() { Id = "neon", Name = "霓虹都市", Description = "深色 · 霓虹", AccentHex = "#FF5FA2", Dark = true, BackgroundId = "bg-neon" },
+        new() { Id = "festival", Name = "夏夜花火", Description = "深色 · 花火", AccentHex = "#F09A45", Dark = true, BackgroundId = "bg-festival" },
         new() { Id = "sunset", Name = "黄昏物语", Description = "浅色 · 黄昏", AccentHex = "#F2764B", BackgroundId = "bg-sunset" },
         new() { Id = "forest", Name = "森野精灵", Description = "浅色 · 森林", AccentHex = "#2FB98A", BackgroundId = "bg-forest" },
         new() { Id = "snow", Name = "雪国冬日", Description = "浅色 · 雪国", AccentHex = "#5E97DA", BackgroundId = "bg-snow" },
         new() { Id = "ocean", Name = "深海蓝光", Description = "深色 · 深海", AccentHex = "#2E9FD8", Dark = true, BackgroundId = "bg-ocean" },
-        new() { Id = "midnight", Name = "极夜黑", Description = "深色 · 无背景", AccentHex = "#3B82F6", Dark = true }
+        new() { Id = "midnight", Name = "极夜黑", Description = "深色 · 无背景", AccentHex = "#3B82F6", Dark = true },
+        // 热门动漫人物主题
+        new() { Id = "miku-stage", Name = "初音未来", Description = "深色 · 演唱会", AccentHex = "#20B8AE", Dark = true, BackgroundId = "bg-miku-stage" },
+        new() { Id = "rem", Name = "蕾姆", Description = "深色 · 月夜森林", AccentHex = "#6C8CFF", Dark = true, BackgroundId = "bg-rem" },
+        new() { Id = "asuna", Name = "亚丝娜", Description = "浅色 · 城堡", AccentHex = "#EC5F9C", BackgroundId = "bg-asuna" },
+        new() { Id = "kurumi", Name = "时崎狂三", Description = "深色 · 时钟塔", AccentHex = "#E5484D", Dark = true, BackgroundId = "bg-kurumi" },
+        new() { Id = "nezuko", Name = "祢豆子", Description = "深色 · 紫藤夜", AccentHex = "#A06CFF", Dark = true, BackgroundId = "bg-nezuko" },
+        new() { Id = "zero-two", Name = "02", Description = "浅色 · 樱花黄昏", AccentHex = "#EC5F9C", BackgroundId = "bg-zero-two" }
     };
 
     public static readonly string[] AccentOptions =
@@ -144,23 +167,161 @@ public static class ThemeManager
         {
             // 有壁纸时让窗口与表面半透明，壁纸才能透出来
             SetBrush("WindowBackgroundBrush", Colors.Transparent);
-            var glassAlpha = dark ? (byte)0xE0 : (byte)0xE4;
+            var glassAlpha = dark ? (byte)0xF0 : (byte)0xE4;
             SetBrush("SurfaceGlassBrush", WithAlpha(palette["SurfaceGlassBrush"], glassAlpha));
-            SetBrush("SurfaceBrush", WithAlpha(palette["SurfaceBrush"], dark ? (byte)0xF2 : (byte)0xF7));
-            SetBrush("SurfaceAltBrush", WithAlpha(palette["SurfaceAltBrush"], dark ? (byte)0xE8 : (byte)0xEE));
+            SetBrush("SurfaceBrush", WithAlpha(palette["SurfaceBrush"], dark ? (byte)0xF8 : (byte)0xF7));
+            SetBrush("SurfaceAltBrush", WithAlpha(palette["SurfaceAltBrush"], dark ? (byte)0xF3 : (byte)0xEE));
             SetBrush("SidebarBrush", WithAlpha(palette["SidebarBrush"], glassAlpha));
         }
 
         ApplyAccent(config.AccentHex, dark);
+        RefreshUiScale();
         Changed?.Invoke();
     }
 
     /// <summary>参考当前主题的遮罩色，用于压暗/提亮壁纸，保证文字可读。</summary>
     public static Brush CreateScrim()
     {
+        // 遮罩加重一档：壁纸再花也不会盖住文字
         return IsDark
-            ? new SolidColorBrush(Color.FromArgb(0x66, 0x08, 0x0A, 0x0E))
-            : new SolidColorBrush(Color.FromArgb(0x3D, 0xFF, 0xFF, 0xFF));
+            ? new SolidColorBrush(Color.FromArgb(0xA6, 0x06, 0x08, 0x0C))
+            : new SolidColorBrush(Color.FromArgb(0x66, 0xFF, 0xFF, 0xFF));
+    }
+
+    /// <summary>当前字体 / 界面缩放比例（0.8 - 1.5）。</summary>
+    public static double FontScale
+    {
+        get
+        {
+            var value = ConfigStore.Current.FontScale;
+            return Math.Clamp(value <= 0 ? 1.0 : value, 0.8, 1.5);
+        }
+    }
+
+    /// <summary>按设置放大窗口内容里的字号。</summary>
+    public static void ApplyUiScale(Window? window) => ApplyUiScale(window?.Content as FrameworkElement);
+
+    static ThemeManager()
+    {
+        // 页面里动态生成的卡片、列表在 Loaded 时才出现在界面上，单独给它们套用字号
+        EventManager.RegisterClassHandler(typeof(FrameworkElement), FrameworkElement.LoadedEvent,
+            new RoutedEventHandler((sender, _) =>
+            {
+                if (sender is TextBlock text)
+                    ApplyFont(text, TextBlock.FontSizeProperty, TextBlock.LineHeightProperty, FontScale);
+                else if (sender is Control control)
+                    ApplyFont(control, Control.FontSizeProperty, null, FontScale);
+            }));
+    }
+
+    /// <summary>
+    /// 只放大文字字号，不对整棵界面做几何缩放。
+    /// 整体 ScaleTransform 会让文字丢掉 ClearType、看起来发虚，所以改成逐个元素放大 FontSize。
+    /// </summary>
+    public static void ApplyUiScale(FrameworkElement? root)
+    {
+        if (root == null) return;
+
+        // 兼容旧版本残留的整体缩放，直接清掉
+        if (root.LayoutTransform is ScaleTransform) root.LayoutTransform = null;
+
+        RegisterScaleRoot(root);
+        ScaleFonts(root, FontScale);
+    }
+
+    private sealed class FontBase
+    {
+        public double Size;
+        public double LineHeight;
+        public bool HasLineHeight;
+        public double Scale;
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<DependencyObject, FontBase> FontBases = new();
+    private static readonly List<WeakReference<FrameworkElement>> ScaleRoots = new();
+
+    /// <summary>字体大小改变后，重新计算已登记的窗口 / 页面。</summary>
+    public static void RefreshUiScale()
+    {
+        var scale = FontScale;
+        lock (ScaleRoots)
+        {
+            for (var i = ScaleRoots.Count - 1; i >= 0; i--)
+            {
+                if (!ScaleRoots[i].TryGetTarget(out var root))
+                {
+                    ScaleRoots.RemoveAt(i);
+                    continue;
+                }
+
+                ScaleFonts(root, scale);
+            }
+        }
+    }
+
+    private static void RegisterScaleRoot(FrameworkElement root)
+    {
+        lock (ScaleRoots)
+        {
+            foreach (var item in ScaleRoots)
+                if (item.TryGetTarget(out var known) && known == root) return;
+
+            ScaleRoots.Add(new WeakReference<FrameworkElement>(root));
+        }
+    }
+
+    /// <summary>递归放大所有自己设置过字号的元素；继承父级字号的元素会自动跟着父级一起变大。</summary>
+    private static void ScaleFonts(DependencyObject node, double scale)
+    {
+        switch (node)
+        {
+            case TextBlock text:
+                ApplyFont(text, TextBlock.FontSizeProperty, TextBlock.LineHeightProperty, scale);
+                break;
+            case Control control:
+                ApplyFont(control, Control.FontSizeProperty, null, scale);
+                break;
+        }
+
+        var count = VisualTreeHelper.GetChildrenCount(node);
+        for (var i = 0; i < count; i++)
+            ScaleFonts(VisualTreeHelper.GetChild(node, i), scale);
+    }
+
+    private static void ApplyFont(DependencyObject element, DependencyProperty sizeProperty,
+        DependencyProperty? lineProperty, double scale)
+    {
+        // 继承自父级、模板绑定的字号会随父级一起变大，这里不重复放大
+        var source = DependencyPropertyHelper.GetValueSource(element, sizeProperty).BaseValueSource;
+        if (source is BaseValueSource.Inherited
+            or BaseValueSource.ParentTemplate
+            or BaseValueSource.ParentTemplateTrigger
+            or BaseValueSource.TemplateTrigger)
+            return;
+
+        if (!FontBases.TryGetValue(element, out var record))
+        {
+            record = new FontBase { Size = (double)element.GetValue(sizeProperty), Scale = scale };
+            if (lineProperty != null && element is TextBlock block && !double.IsNaN(block.LineHeight))
+            {
+                record.HasLineHeight = true;
+                record.LineHeight = block.LineHeight;
+            }
+
+            FontBases.Add(element, record);
+        }
+        else if (Math.Abs(record.Scale - scale) < 0.001)
+        {
+            return;
+        }
+        else
+        {
+            record.Scale = scale;
+        }
+
+        element.SetValue(sizeProperty, Math.Round(record.Size * scale, 1));
+        if (record.HasLineHeight && lineProperty != null)
+            element.SetValue(lineProperty, Math.Round(record.LineHeight * scale, 1));
     }
 
     public static BitmapSource? LoadBackgroundImage(string id, string customPath)

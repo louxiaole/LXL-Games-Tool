@@ -171,7 +171,7 @@ public partial class ToolsPage : UserControl
         var installed = _all.Count(item => item.Local != null);
         var updates = _all.Count(item => item.HasUpdate);
         SummaryText.Text = $"已就绪 {installed} / {total} 个工具" +
-                           (updates > 0 ? $" · {updates} 个可更新" : " · 自制工具均为最新版本");
+                           (updates > 0 ? $" · {updates} 个可更新" : " · 工具均为最新版本");
     }
 
     // ---------- 版本检查 ----------
@@ -214,7 +214,7 @@ public partial class ToolsPage : UserControl
             ? $"发现 {updates} 个工具可更新"
             : failed > 0
                 ? "部分工具版本信息获取失败，可稍后重试"
-                : "所有自制工具均为最新版本");
+                : "所有工具均为最新版本");
     }
 
     // ---------- 卡片操作 ----------
@@ -260,6 +260,15 @@ public partial class ToolsPage : UserControl
                 return;
             }
 
+            if (item.Tool.DirectInstallIsZip)
+            {
+                var targetDir = ToolOperations.ChooseInstallDir(Window.GetWindow(this), item);
+                if (targetDir == null) return;
+                DownloadCenter.StartPortable(item, targetDir);
+                AppState.SetStatus($"{item.Name} 已加入后台安装");
+                return;
+            }
+
             DownloadCenter.StartInstaller(item);
             AppState.SetStatus($"{item.Name} 已加入后台下载");
             return;
@@ -271,8 +280,18 @@ public partial class ToolsPage : UserControl
             return;
         }
 
-        DownloadCenter.StartInstall(item, item.Release);
-        AppState.SetStatus($"{item.Name} 已加入后台更新");
+        // 首次安装时自己选安装目录；已安装（更新）直接沿用工具箱原安装目录
+        string? installDir = item.Local is { IsToolboxInstalled: true } local ? local.InstallDir : null;
+        if (item.Local == null)
+        {
+            installDir = ToolOperations.ChooseInstallDir(Window.GetWindow(this), item);
+            if (installDir == null) return;
+        }
+
+        DownloadCenter.StartInstall(item, item.Release, installDir);
+        AppState.SetStatus(item.Local == null
+            ? $"{item.Name} 已加入后台安装"
+            : $"{item.Name} 已加入后台更新");
     }
 
     /// <summary>自制工具：手动指定本机已安装的主程序。</summary>
@@ -306,12 +325,12 @@ public partial class ToolsPage : UserControl
         if (item != null) OpenDetail(item);
     }
 
-    private void CardUninstall_Click(object sender, RoutedEventArgs e)
+    private async void CardUninstall_Click(object sender, RoutedEventArgs e)
     {
         var item = (sender as FrameworkElement)?.DataContext as ToolItem;
         if (item == null) return;
 
-        ToolOperations.Uninstall(Window.GetWindow(this), item);
+        await ToolOperations.Uninstall(Window.GetWindow(this), item);
         UpdateSummary();
         _view.Refresh();
     }
@@ -363,6 +382,21 @@ public partial class ToolsPage : UserControl
 
     // ---------- 批量操作 ----------
 
+    /// <summary>在桌面创建指向工具箱自身的快捷方式，下次双击图标即可启动。</summary>
+    private void CreateShortcut_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var linkPath = ShortcutHelper.CreateAppShortcut();
+            AppState.SetStatus("已在桌面创建快捷方式：" + linkPath);
+        }
+        catch (Exception ex)
+        {
+            Logger.Error("创建桌面快捷方式失败：" + ex.Message);
+            AppState.SetStatus("创建桌面快捷方式失败，请查看日志");
+        }
+    }
+
     private void Scan_Click(object sender, RoutedEventArgs e)
     {
         LocalScanner.Invalidate();
@@ -387,7 +421,8 @@ public partial class ToolsPage : UserControl
         var queued = 0;
         foreach (var item in targets)
         {
-            if (DownloadCenter.StartInstall(item, item.Release!) != null) queued++;
+            if (DownloadCenter.StartInstall(item, item.Release!,
+                    item.Local is { IsToolboxInstalled: true } local ? local.InstallDir : null) != null) queued++;
         }
 
         foreach (var item in thirdParty)

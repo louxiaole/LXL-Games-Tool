@@ -1,0 +1,47 @@
+<UserControl x:Class="LXLGameToolbox.UI.Pages.MyGamesPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="Transparent">
+
+    <UserControl.Resources>
+        <!-- 游戏卡片：整块可点击，与 MOD 专区的游戏卡片保持一致 -->
+        <Style x:Key="GameCardButton" TargetType="Button" BasedOn="{StaticResource BaseButton}">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="VerticalContentAlignment" Value="Stretch"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" CornerRadius="12" Background="{DynamicResource SurfaceGlassBrush}"
+                                BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
+                                Effect="{StaticResource CardShadow}" SnapsToDevicePixels="True">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                                <Setter TargetName="Bd" Property="Effect" Value="{StaticResource LiftShadow}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.86"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+    </UserControl.Resources>
+
+    <ScrollViewer x:Name="PageScroll" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel x:Name="RootPanel" HorizontalAlignment="Stretch">
+            <TextBlock Text="我的游戏" Style="{StaticResource PageTitleText}"/>
+            <TextBlock x:Name="SubtitleText"
+                       Text="自动识别本机已安装的游戏（Steam / Epic / GOG），每个游戏都能单独设置 MOD 目录并管理已安装的 MOD"
+                       Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,6,0,0"/>
+
+            <StackPanel x:Name="GamePanel" Margin="0,14,0,0"/>
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

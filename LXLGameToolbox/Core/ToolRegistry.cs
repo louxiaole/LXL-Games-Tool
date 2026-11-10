@@ -2,7 +2,7 @@ using System.IO;
 
 namespace LXLGameToolbox.Core;
 
-/// <summary>专区：小乐自制工具、第三方游戏修改器 等。</summary>
+/// <summary>专区：游戏工具、第三方游戏修改器 等。</summary>
 public sealed class ToolZone
 {
     public required string Id { get; init; }
@@ -26,8 +26,8 @@ public static class ZoneRegistry
         new()
         {
             Id = Self,
-            Name = "小乐自制工具",
-            Description = "我（小乐）自己开发的工具，支持一键下载、安装、自动更新与启动。",
+            Name = "游戏工具专区",
+            Description = "游戏启动器、服务器管理、百科查询与实时修改器：下载、安装、更新、启动一站式完成。",
             Glyph = "LX",
             ColorHex = "#2E7CF6"
         },
@@ -99,6 +99,9 @@ public sealed class ToolDefinition
     /// <summary>安装包直链（第三方软件提供时，工具箱内直接下载安装）。</summary>
     public string DirectInstallUrl { get; init; } = "";
 
+    /// <summary>官方直链是便携压缩包：下载后解压到用户选择的目录即可使用，没有安装向导。</summary>
+    public bool DirectInstallIsZip { get; init; }
+
     /// <summary>卡片图标资源文件名（Assets\icons 下），留空则使用文字字形。</summary>
     public string IconAsset { get; init; } = "";
 
@@ -151,15 +154,15 @@ public static class ToolRegistry
 {
     public static IReadOnlyList<ToolDefinition> Tools { get; } = new List<ToolDefinition>
     {
-        // ---------- 小乐自制工具 ----------
+        // ---------- 游戏工具（本地工具） ----------
         new()
         {
             Id = "lxlpcl",
             Name = "LXLPCL",
-            Description = "我制作的《我的世界》启动器，支持多版本管理、皮肤制作、联机与自动更新。",
+            Description = "《我的世界》多版本启动器：一键下载安装原版与 Forge / Fabric / NeoForge / Quilt，自动匹配并配置 Java，集中管理 MOD、整合包、皮肤（支持 3D 预览）、微软与离线账号、汉化资源，内置联机入口，支持启动器自动更新。",
             Category = "游戏启动器",
             ZoneId = ZoneRegistry.Self,
-            Vendor = "小乐自制",
+            Vendor = "工具箱收录",
             Owner = "louxiaole",
             Repo = "LXLPCL",
             ExeName = "LXLPCL.exe",
@@ -176,10 +179,10 @@ public static class ToolRegistry
         {
             Id = "rust-solo-tools",
             Name = "Rust Solo Tools",
-            Description = "Rust 服务器管理工具，单机开服、插件配置与服务器状态监控一站式处理。",
+            Description = "Rust 服务器管理工具：一键本地部署服务端，自动配置 SteamCMD、Oxide / Carbon 插件框架与常用插件，支持 PVP / PVE 切换、ZeroTier / 樱花 FRP / 局域网三种联机方式、服务器备份与恢复、指令速查，并可一键更新工具自身。",
             Category = "服务器工具",
             ZoneId = ZoneRegistry.Self,
-            Vendor = "小乐自制",
+            Vendor = "工具箱收录",
             Owner = "louxiaole",
             Repo = "RustServerManager",
             ExeName = "RustServerManager.exe",
@@ -195,10 +198,13 @@ public static class ToolRegistry
         {
             Id = "store-wiki",
             Name = "小乐商店百科",
-            Description = "我制作的商店 / 物品百科查询工具，内置元素、材料、技能等数据，支持快速检索与图标浏览。",
+            Description = "《商店泰坦》攻略百科：收录 1700+ 装备图纸（含制作资源与组件需求）、500+ 技能效果、15 名勇士的等级与评级模拟、英雄职业成长、元素克制、精萃与材料，附冒险阵容战力预估与活动冒险速查，中文名采用游戏官方译名。",
             Category = "游戏百科",
             ZoneId = ZoneRegistry.Self,
-            Vendor = "小乐自制",
+            Vendor = "工具箱收录",
+            Owner = "louxiaole",
+            Repo = "ShopTitansWiki",
+            ExeName = "小乐商店百科*.exe",
             Glyph = "BK",
             ColorHex = "#7C5CFF",
             CandidatePaths = new[]
@@ -208,6 +214,26 @@ public static class ToolRegistry
             },
             DetectNames = new[] { "小乐商店百科.exe" },
             InstallFolderTokens = new[] { "小乐商店百科" }
+        },
+        new()
+        {
+            Id = "renpycheat",
+            Name = "RenPyCheat",
+            Description = "Ren'Py 游戏实时修改器：游戏运行时直接修改金钱、体力、好感、物品数量与剧情标记，可按游戏内显示的数值反查变量，支持角色好感批量修改与画廊解锁；不读写存档文件，改完立即生效。",
+            Category = "游戏修改器",
+            ZoneId = ZoneRegistry.Self,
+            Vendor = "工具箱收录",
+            Owner = "louxiaole",
+            Repo = "RenPyCheat",
+            ExeName = "RenPyCheat.exe",
+            Glyph = "RP",
+            IconAsset = "renpycheat.png",
+            ColorHex = "#D64A7A",
+            CandidatePaths = new[]
+            {
+                Path.Combine("游戏修改器", "RenPyCheat.exe"),
+                Path.Combine("游戏修改器", "dist", "RenPyCheat.exe")
+            }
         },
 
         // ---------- 游戏修改器专区（第三方） ----------
@@ -278,6 +304,28 @@ public static class ToolRegistry
             InstallFolderTokens = new[] { "cheat engine", "cheatengine" },
             OnlineVersionOwner = "cheat-engine",
             OnlineVersionRepo = "cheat-engine"
+        },
+
+        // ---------- 游戏修改器专区（第三方） ----------
+        new()
+        {
+            Id = "mtool",
+            Name = "MTool",
+            Description = "游戏翻译与修改工具：把游戏拖进窗口即可自动翻译文本，也能修改数值。支持 RPG Maker、Wolf RPG、Ren'Py、Kirikiri 等引擎，PC 版为免安装压缩包，工具箱内直接下载解压即可使用。",
+            Category = "游戏修改器",
+            ZoneId = ZoneRegistry.Mods,
+            Vendor = "MTool 官方",
+            HomepageUrl = "https://mtool.app",
+            DownloadUrl = "https://trs.mtool.app/release.php?lang=chs&theme=dark",
+            DirectInstallUrl = "https://dl.mtool.app/downloadRelease/checkCRC/69a0d020bf9653d46a997ea8f18a7a2a/v/1/lang/chs/file/MTool.zip",
+            DirectInstallIsZip = true,
+            DownloadReferer = "https://mtool.app/",
+            ExeName = "MTool.exe",
+            Glyph = "MT",
+            ColorHex = "#8E5CD9",
+            DetectNames = new[] { "MTool.exe" },
+            InstallFolderTokens = new[] { "mtool" },
+            SupportsMigration = true
         },
 
         // ---------- 联机工具专区 ----------

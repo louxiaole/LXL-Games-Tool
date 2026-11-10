@@ -8,7 +8,18 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>LXLGameToolbox</AssemblyName>
     <RootNamespace>LXLGameToolbox</RootNamespace>
-    <Version>1.0.0</Version>
+    <Version>2.0.0</Version>
+    <AssemblyVersion>2.0.0.0</AssemblyVersion>
+    <FileVersion>2.0.0.0</FileVersion>
+    <InformationalVersion>2.0.0</InformationalVersion>
+    <!-- 文件属性里的程序信息：内容完整可减少杀软与 SmartScreen 对“未知程序”的误判 -->
+    <Company>LX Games</Company>
+    <Product>LXL 游戏工具箱</Product>
+    <AssemblyTitle>LXL 游戏工具箱</AssemblyTitle>
+    <Description>LXL 游戏工具箱：游戏工具与 MOD 下载管理</Description>
+    <Copyright>Copyright © 2025-2026 LX Games</Copyright>
+    <NeutralLanguage>zh-Hans</NeutralLanguage>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     <LangVersion>latest</LangVersion>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>Assets\lxl.ico</ApplicationIcon>
@@ -19,6 +30,8 @@
     <Resource Include="Assets\lxl.ico" />
     <Resource Include="Assets\icons\*.png" />
     <Resource Include="Assets\backgrounds\*.jpg" />
+    <Resource Include="Assets\mods\*.jpg" />
+    <Resource Include="Assets\sponsor\*.png" />
   </ItemGroup>
 
 </Project>

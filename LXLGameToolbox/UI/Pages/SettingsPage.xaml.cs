@@ -33,6 +33,7 @@ public partial class SettingsPage : UserControl
 
         var config = ConfigStore.Current;
         AutoCheckToggle.IsChecked = config.CheckUpdateOnStart;
+        StartupChangelogToggle.IsChecked = config.ShowChangelogOnStart;
         SourceCombo.SelectedIndex = config.DownloadMode switch
         {
             "github" => 1,
@@ -42,6 +43,28 @@ public partial class SettingsPage : UserControl
 
         DataPathText.Text = AppState.DataDir;
         ToolsPathText.Text = AppState.ToolsDir;
+        NexusKeyBox.Text = config.NexusApiKey;
+        CurseForgeKeyBox.Text = config.CurseForgeApiKey;
+        AskDownloadPathToggle.IsChecked = config.AskDownloadPath;
+
+        // 机翻引擎与官方 Key
+        foreach (ComboBoxItem item in TranslateEngineCombo.Items)
+        {
+            if (string.Equals(item.Tag as string, config.TranslateEngine, StringComparison.OrdinalIgnoreCase))
+            {
+                TranslateEngineCombo.SelectedItem = item;
+                break;
+            }
+        }
+        if (TranslateEngineCombo.SelectedItem == null) TranslateEngineCombo.SelectedIndex = 0;
+        BaiduAppIdBox.Text = config.BaiduTranslateAppId;
+        BaiduKeyBox.Text = config.BaiduTranslateKey;
+        DeepLKeyBox.Text = config.DeepLKey;
+        YoudaoAppIdBox.Text = config.YoudaoTranslateAppId;
+        YoudaoKeyBox.Text = config.YoudaoTranslateKey;
+        RefreshTranslatePanels();
+
+        RefreshDownloadPath();
 
         RefreshAppearance();
     }
@@ -59,7 +82,26 @@ public partial class SettingsPage : UserControl
         BuildPresets(config);
         BuildAccents(config);
         BuildBackgrounds(config);
+
+        var scale = ThemeManager.FontScale;
+        FontSmallChip.IsChecked = Math.Abs(scale - 0.95) < 0.001;
+        FontNormalChip.IsChecked = Math.Abs(scale - 1.0) < 0.001;
+        FontLargeChip.IsChecked = Math.Abs(scale - 1.15) < 0.001;
+        FontXLargeChip.IsChecked = Math.Abs(scale - 1.3) < 0.001;
         _loading = false;
+    }
+
+    /// <summary>字体大小：整体缩放窗口内容，同时放大文字、按钮与列表。</summary>
+    private void FontScale_Checked(object sender, RoutedEventArgs e)
+    {
+        if (_loading || sender is not RadioButton radio) return;
+        if (!double.TryParse(radio.Tag as string, out var scale)) return;
+        if (Math.Abs(ConfigStore.Current.FontScale - scale) < 0.001) return;
+
+        ConfigStore.Current.FontScale = scale;
+        ConfigStore.Save();
+        ThemeManager.ApplyAll();
+        AppState.SetStatus($"字体大小已调整为「{radio.Content}」");
     }
 
     private void BuildPresets(AppConfig config)
@@ -287,6 +329,16 @@ public partial class SettingsPage : UserControl
         AppState.SetStatus(AutoCheckToggle.IsChecked == true ? "已开启启动时检查更新" : "已关闭启动时检查更新");
     }
 
+    private void StartupChangelog_Changed(object sender, RoutedEventArgs e)
+    {
+        if (ConfigStore.Current.ShowChangelogOnStart == (StartupChangelogToggle.IsChecked == true)) return;
+        ConfigStore.Current.ShowChangelogOnStart = StartupChangelogToggle.IsChecked == true;
+        ConfigStore.Save();
+        AppState.SetStatus(StartupChangelogToggle.IsChecked == true
+            ? "已开启启动时显示更新日志"
+            : "已关闭启动时显示更新日志");
+    }
+
     private void SourceCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         var mode = SourceCombo.SelectedIndex switch
@@ -330,8 +382,8 @@ public partial class SettingsPage : UserControl
     {
         try
         {
-            Directory.CreateDirectory(AppState.DownloadDir);
-            foreach (var file in Directory.GetFiles(AppState.DownloadDir)) File.Delete(file);
+            Directory.CreateDirectory(ConfigStore.DownloadDir);
+            foreach (var file in Directory.GetFiles(ConfigStore.DownloadDir)) File.Delete(file);
             GitHubClient.ClearCache();
             Logger.Info("已清空下载缓存与版本缓存");
             AppState.SetStatus("已清空下载缓存与版本缓存");
@@ -342,6 +394,183 @@ public partial class SettingsPage : UserControl
             MessageBox.Show(Window.GetWindow(this), "清空缓存失败：" + ex.Message, "设置",
                 MessageBoxButton.OK, MessageBoxImage.Warning);
         }
+    }
+
+    private void SaveNexusKey_Click(object sender, RoutedEventArgs e)
+    {
+        var value = NexusKeyBox.Text.Trim();
+        ConfigStore.Current.NexusApiKey = value;
+        ConfigStore.Save();
+        AppState.SetStatus(value.Length > 0 ? "Nexus API Key 已保存" : "已清除 Nexus API Key");
+        MessageBox.Show(Window.GetWindow(this),
+            value.Length > 0
+                ? "已保存。打开 MOD 详情时会优先尝试用这个 Key 直连下载；只有 Premium 会员能拿到 Nexus 的直连地址。"
+                : "已清除 Nexus API Key。",
+            "Nexus Mods", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    private void ClearNexusKey_Click(object sender, RoutedEventArgs e)
+    {
+        NexusKeyBox.Text = "";
+        ConfigStore.Current.NexusApiKey = "";
+        ConfigStore.Save();
+        AppState.SetStatus("已清除 Nexus API Key");
+    }
+
+    // ---------- 机翻引擎 ----------
+
+    private string SelectedTranslateEngine =>
+        (TranslateEngineCombo.SelectedItem as ComboBoxItem)?.Tag as string ?? "auto";
+
+    private void RefreshTranslatePanels()
+    {
+        var engine = SelectedTranslateEngine;
+        BaiduKeyPanel.Visibility = engine == "baidu" ? Visibility.Visible : Visibility.Collapsed;
+        DeepLKeyPanel.Visibility = engine == "deepl" ? Visibility.Visible : Visibility.Collapsed;
+        YoudaoKeyPanel.Visibility = engine == "youdao" ? Visibility.Visible : Visibility.Collapsed;
+    }
+
+    private void TranslateEngine_Changed(object sender, SelectionChangedEventArgs e)
+    {
+        if (IsLoaded) RefreshTranslatePanels();
+    }
+
+    private void SaveTranslate_Click(object sender, RoutedEventArgs e)
+    {
+        var config = ConfigStore.Current;
+        config.TranslateEngine = SelectedTranslateEngine;
+        config.BaiduTranslateAppId = BaiduAppIdBox.Text.Trim();
+        config.BaiduTranslateKey = BaiduKeyBox.Text.Trim();
+        config.DeepLKey = DeepLKeyBox.Text.Trim();
+        config.YoudaoTranslateAppId = YoudaoAppIdBox.Text.Trim();
+        config.YoudaoTranslateKey = YoudaoKeyBox.Text.Trim();
+        ConfigStore.Save();
+
+        var engine = config.TranslateEngine;
+        var hasKey = engine switch
+        {
+            "baidu" => config.BaiduTranslateAppId.Length > 0 && config.BaiduTranslateKey.Length > 0,
+            "deepl" => config.DeepLKey.Length > 0,
+            "youdao" => config.YoudaoTranslateAppId.Length > 0 && config.YoudaoTranslateKey.Length > 0,
+            _ => false
+        };
+        AppState.SetStatus("机翻设置已保存");
+        MessageBox.Show(Window.GetWindow(this),
+            engine == "auto"
+                ? "已保存。机翻将走免费引擎链（有道 → Bing → MyMemory → Google）。"
+                : hasKey
+                    ? "已保存。机翻将优先走你配置的官方接口，失败自动回落免费引擎链。"
+                    : "已保存，但所选引擎的 Key 未填写完整，实际仍走免费引擎链。",
+            "机翻引擎", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    private void ClearTranslate_Click(object sender, RoutedEventArgs e)
+    {
+        TranslateEngineCombo.SelectedIndex = 0;
+        BaiduAppIdBox.Text = "";
+        BaiduKeyBox.Text = "";
+        DeepLKeyBox.Text = "";
+        YoudaoAppIdBox.Text = "";
+        YoudaoKeyBox.Text = "";
+        SaveTranslate_Click(sender, e);
+        AppState.SetStatus("已清除机翻官方 Key");
+    }
+
+    private void SaveCurseForgeKey_Click(object sender, RoutedEventArgs e)
+    {
+        var value = CurseForgeKeyBox.Text.Trim();
+        ConfigStore.Current.CurseForgeApiKey = value;
+        ConfigStore.Save();
+        AppState.SetStatus(value.Length > 0 ? "CurseForge API Key 已保存" : "已清除 CurseForge API Key");
+        MessageBox.Show(Window.GetWindow(this),
+            value.Length > 0
+                ? "已保存。回到任意游戏的 MOD 专区，会分页列出 CurseForge 上的全部 MOD，多数可以直接下载并安装。"
+                : "已清除 CurseForge API Key。",
+            "CurseForge", MessageBoxButton.OK, MessageBoxImage.Information);
+    }
+
+    private void ClearCurseForgeKey_Click(object sender, RoutedEventArgs e)
+    {
+        CurseForgeKeyBox.Text = "";
+        ConfigStore.Current.CurseForgeApiKey = "";
+        ConfigStore.Save();
+        AppState.SetStatus("已清除 CurseForge API Key");
+    }
+
+    private void ToggleCurseForgeGuide_Click(object sender, RoutedEventArgs e)
+    {
+        var show = CurseForgeGuidePanel.Visibility != Visibility.Visible;
+        CurseForgeGuidePanel.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+        CurseForgeGuideButton.Content = show ? "收起教程" : "查看获取教程";
+    }
+
+    private void OpenCurseForgeConsole_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            Process.Start(new ProcessStartInfo("https://console.curseforge.com/#/api-keys")
+            {
+                UseShellExecute = true
+            });
+        }
+        catch (Exception ex)
+        {
+            Logger.Error("打开 CurseForge 控制台失败：" + ex.Message);
+            MessageBox.Show(Window.GetWindow(this), "打开浏览器失败：" + ex.Message, "CurseForge",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    private void RefreshDownloadPath()
+    {
+        var config = ConfigStore.Current;
+        DownloadPathText.Text = ConfigStore.DownloadDir +
+            (string.IsNullOrWhiteSpace(config.DefaultDownloadDir) ? "（默认）" : "") +
+            (config.AskDownloadPath ? "（每次下载会先询问）" : "");
+    }
+
+    /// <summary>开关「下载前询问保存位置」。</summary>
+    private void AskDownloadPath_Changed(object sender, RoutedEventArgs e)
+    {
+        if (ConfigStore.Current.AskDownloadPath == (AskDownloadPathToggle.IsChecked == true)) return;
+        ConfigStore.Current.AskDownloadPath = AskDownloadPathToggle.IsChecked == true;
+        if (ConfigStore.Current.AskDownloadPath)
+        {
+            // 重新开启询问时清掉「记住的目录」，下次下载仍会弹窗确认
+            ConfigStore.Current.DefaultDownloadDir = "";
+        }
+        ConfigStore.Save();
+        RefreshDownloadPath();
+        AppState.SetStatus(AskDownloadPathToggle.IsChecked == true
+            ? "已开启下载前询问保存位置"
+            : "已关闭询问，以后直接保存到默认下载目录");
+    }
+
+    private void PickDownloadDir_Click(object sender, RoutedEventArgs e)
+    {
+        var current = ConfigStore.DownloadDir;
+        var dialog = new Microsoft.Win32.OpenFolderDialog
+        {
+            Title = "选择默认下载目录",
+            InitialDirectory = Directory.Exists(current) ? current : AppState.DataDir
+        };
+        if (dialog.ShowDialog() != true) return;
+
+        ConfigStore.Current.DefaultDownloadDir = dialog.FolderName;
+        // 在设置里明确指定了默认目录，就等同于「以后都用这个」，不再弹窗询问
+        ConfigStore.Current.AskDownloadPath = false;
+        AskDownloadPathToggle.IsChecked = false;
+        ConfigStore.Save();
+        RefreshDownloadPath();
+        AppState.SetStatus("默认下载目录已设置为 " + dialog.FolderName);
+    }
+
+    private void ResetDownloadDir_Click(object sender, RoutedEventArgs e)
+    {
+        ConfigStore.Current.DefaultDownloadDir = "";
+        ConfigStore.Save();
+        RefreshDownloadPath();
+        AppState.SetStatus("已恢复默认下载目录");
     }
 
     private static void OpenFolder(string path)

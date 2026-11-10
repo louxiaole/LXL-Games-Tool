@@ -89,9 +89,9 @@ public static class GitHubClient
         lock (ListCache) ListCache.Clear();
     }
 
-    /// <summary>读取一个仓库的多个 Release（用于更新日志列表）。</summary>
+    /// <summary>读取一个仓库的多个 Release（用于更新日志列表）。preferAsset 可指定优先挑选的资产名片段。</summary>
     public static async Task<IReadOnlyList<ReleaseInfo>> GetReleasesAsync(ToolDefinition tool, int count = 10,
-        bool forceRefresh = false, CancellationToken token = default)
+        bool forceRefresh = false, CancellationToken token = default, bool anyAsset = false, string preferAsset = "")
     {
         lock (ListCache)
         {
@@ -124,7 +124,7 @@ public static class GitHubClient
                 if (document.RootElement.ValueKind != JsonValueKind.Array) continue;
 
                 list = document.RootElement.EnumerateArray()
-                    .Select(element => ParseRelease(element, tool))
+                    .Select(element => ParseRelease(element, tool, anyAsset, preferAsset))
                     .Where(release => release != null)
                     .Select(release => release!)
                     .ToList();
@@ -212,7 +212,8 @@ public static class GitHubClient
         }
     }
 
-    private static ReleaseInfo? ParseRelease(JsonElement root, ToolDefinition tool)
+    private static ReleaseInfo? ParseRelease(JsonElement root, ToolDefinition tool, bool anyAsset = false,
+        string preferAsset = "")
     {
         try
         {
@@ -229,19 +230,33 @@ public static class GitHubClient
             if (root.TryGetProperty("assets", out var assets) && assets.ValueKind == JsonValueKind.Array)
             {
                 JsonElement? zip = null;
+                JsonElement? first = null;
+                JsonElement? preferred = null;
                 foreach (var asset in assets.EnumerateArray())
                 {
+                    first ??= asset;
                     var fileName = ReadString(asset, "name");
+
+                    // 指定了资产名片段时优先命中（例如 REFramework 按游戏选包）
+                    if (preferAsset.Length > 0 && preferred == null &&
+                        fileName.Contains(preferAsset, StringComparison.OrdinalIgnoreCase))
+                    {
+                        preferred = asset;
+                        continue;
+                    }
+
                     if (!fileName.EndsWith(".zip", StringComparison.OrdinalIgnoreCase)) continue;
                     zip = asset;
                     if (fileName.Contains("win", StringComparison.OrdinalIgnoreCase)) break;
                 }
 
-                if (zip != null)
+                // 自制 MOD 的 Release 里可能是 .cs / .dll 等单文件，允许退回到第一个资产
+                var chosen = preferred ?? zip ?? (anyAsset ? first : null);
+                if (chosen != null)
                 {
-                    assetName = ReadString(zip.Value, "name");
-                    assetUrl = ReadString(zip.Value, "browser_download_url");
-                    if (zip.Value.TryGetProperty("size", out var size) && size.TryGetInt64(out var value))
+                    assetName = ReadString(chosen.Value, "name");
+                    assetUrl = ReadString(chosen.Value, "browser_download_url");
+                    if (chosen.Value.TryGetProperty("size", out var size) && size.TryGetInt64(out var value))
                         assetSize = value;
                 }
             }

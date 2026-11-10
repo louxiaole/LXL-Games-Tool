@@ -16,7 +16,7 @@
         <!-- 页头 -->
         <StackPanel Grid.Row="0">
             <TextBlock Text="游戏工具箱" Style="{StaticResource PageTitleText}"/>
-            <TextBlock Text="小乐自制工具与第三方游戏修改器分专区管理：下载、安装、更新、启动一站式完成"
+            <TextBlock Text="常用游戏工具按专区分类：下载、安装、更新、启动一站式完成"
                        Style="{StaticResource HintText}" Margin="0,6,0,0"/>
         </StackPanel>
 
@@ -40,6 +40,9 @@
                         Click="Scan_Click" Padding="14,7"/>
                 <Button x:Name="UpdateAllButton" Style="{StaticResource SoftButton}" Content="一键更新"
                         Click="UpdateAll_Click" Padding="14,7" Margin="8,0,0,0"/>
+                <Button x:Name="ShortcutButton" Style="{StaticResource OutlineButton}" Content="桌面快捷方式"
+                        Click="CreateShortcut_Click" Padding="14,7" Margin="8,0,0,0"
+                        ToolTip="在桌面创建一个可双击直接启动工具箱的快捷方式"/>
             </StackPanel>
         </Grid>
 

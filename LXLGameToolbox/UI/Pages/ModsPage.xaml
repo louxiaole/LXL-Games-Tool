@@ -1,0 +1,243 @@
+<UserControl x:Class="LXLGameToolbox.UI.Pages.ModsPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="Transparent">
+
+    <UserControl.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVis"/>
+
+        <!-- 游戏宣传卡片：整块可点击，悬停时描边高亮 -->
+        <Style x:Key="GameCardButton" TargetType="Button" BasedOn="{StaticResource BaseButton}">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="VerticalContentAlignment" Value="Stretch"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bd" CornerRadius="12" Background="{DynamicResource SurfaceGlassBrush}"
+                                BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
+                                Effect="{StaticResource CardShadow}" SnapsToDevicePixels="True">
+                            <ContentPresenter/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bd" Property="BorderBrush" Value="{DynamicResource AccentBrush}"/>
+                                <Setter TargetName="Bd" Property="Effect" Value="{StaticResource LiftShadow}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bd" Property="Opacity" Value="0.86"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 一个游戏专区卡片 -->
+        <DataTemplate x:Key="GameCardTemplate">
+            <Button Style="{StaticResource GameCardButton}" Width="238" Margin="0,0,14,14"
+                    Tag="{Binding Id}" Click="GameCard_Click"
+                    AutomationProperties.Name="{Binding EnterName}">
+                <StackPanel>
+                    <Border Height="104" CornerRadius="11,11,0,0" Background="{Binding CoverBrush}">
+                        <Grid>
+                            <TextBlock Text="{Binding Glyph}" FontSize="34" FontWeight="Bold"
+                                       Foreground="#66FFFFFF" HorizontalAlignment="Center"
+                                       VerticalAlignment="Center" Visibility="{Binding GlyphVisibility}"/>
+                            <Border HorizontalAlignment="Right" VerticalAlignment="Top" Margin="9"
+                                    Padding="7,2" CornerRadius="5" Background="#CC000000">
+                                <TextBlock Text="MOD 专区" Foreground="White" FontSize="10"/>
+                            </Border>
+                        </Grid>
+                    </Border>
+
+                    <StackPanel Margin="13,11,13,13">
+                        <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold"
+                                   TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource TextPrimaryBrush}"/>
+                        <TextBlock Text="{Binding Subtitle}" FontSize="11" Margin="0,4,0,0"
+                                   TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource TextTertiaryBrush}"/>
+                        <ItemsControl ItemsSource="{Binding Tags}" Margin="0,9,0,0">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <StackPanel Orientation="Horizontal"/>
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Style="{StaticResource Badge}" Margin="0,0,6,0">
+                                        <TextBlock Text="{Binding}" FontSize="10"
+                                                   Foreground="{DynamicResource AccentTextBrush}"/>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </StackPanel>
+            </Button>
+        </DataTemplate>
+
+        <!-- 一个 MOD 下载站点 -->
+        <DataTemplate x:Key="SiteTemplate">
+            <Border Style="{StaticResource Card}" Padding="16" Margin="0,0,0,10">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="{Binding Name}" FontSize="14" FontWeight="SemiBold"
+                                       Foreground="{DynamicResource TextPrimaryBrush}"/>
+                            <Border Style="{StaticResource Badge}" Margin="8,0,0,0">
+                                <TextBlock Text="{Binding Tag}" FontSize="10"
+                                           Foreground="{DynamicResource AccentTextBrush}"/>
+                            </Border>
+                        </StackPanel>
+                        <TextBlock Text="{Binding Description}" Style="{StaticResource HintText}"
+                                   TextWrapping="Wrap" Margin="0,6,0,0"/>
+                        <WrapPanel Margin="0,8,0,0">
+                            <Border Style="{StaticResource Badge}" Margin="0,0,6,0"
+                                    Visibility="{Binding CanCheckVersion, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="可查版本" FontSize="10"
+                                           Foreground="{DynamicResource AccentTextBrush}"/>
+                            </Border>
+                            <Border Style="{StaticResource Badge}" Margin="0,0,6,0"
+                                    Visibility="{Binding CanDirectDownload, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="可直接下载" FontSize="10"
+                                           Foreground="{DynamicResource AccentTextBrush}"/>
+                            </Border>
+                            <Border Style="{StaticResource Badge}" Margin="0,0,6,0"
+                                    Visibility="{Binding NeedsApiKey, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="需 API Key" FontSize="10"
+                                           Foreground="{DynamicResource TextTertiaryBrush}"/>
+                            </Border>
+                            <Border Style="{StaticResource Badge}" Margin="0,0,6,0"
+                                    Visibility="{Binding OnlyWeb, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="仅网页" FontSize="10"
+                                           Foreground="{DynamicResource TextTertiaryBrush}"/>
+                            </Border>
+                        </WrapPanel>
+                    </StackPanel>
+
+                    <Button Grid.Column="1" Style="{StaticResource SoftButton}" Content="打开网站"
+                            Padding="14,6" Margin="14,0,0,0" VerticalAlignment="Center"
+                            Tag="{Binding Url}" Click="Site_Click"
+                            AutomationProperties.Name="{Binding Name}"/>
+                </Grid>
+            </Border>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <Grid>
+        <!-- 首页：我的 MOD + 游戏专区卡片 + 常用站点 -->
+        <ScrollViewer x:Name="HomeScroll" VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled">
+            <StackPanel>
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock Text="MOD 下载" Style="{StaticResource PageTitleText}"/>
+                        <TextBlock Text="按游戏进入对应的 MOD 专区：去哪里下载、怎么装、注意什么都在里面；工具箱收录的 MOD 也在这里集中管理。"
+                                   Style="{StaticResource HintText}" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                    </StackPanel>
+                    <Button Grid.Column="1" Style="{StaticResource OutlineButton}" Content="打开下载目录"
+                            Padding="14,7" VerticalAlignment="Center" Click="OpenDownloadFolder_Click"/>
+                </Grid>
+
+                <!-- 站点 API Key：点按钮打开独立配置弹窗 -->
+                <Border Style="{StaticResource Card}" Padding="16" Margin="0,18,0,0">
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock Text="站点 API Key" Style="{StaticResource CardTitleText}"/>
+                            <TextBlock Style="{StaticResource HintText}" TextWrapping="Wrap" Margin="0,5,0,0"
+                                       Text="配置 CurseForge / Nexus 的免费 Key 后，每个游戏专区都会分页收录全部 MOD，大多数卡片带「直接下载」。"/>
+                            <TextBlock x:Name="ModsKeyStatus" Style="{StaticResource HintText}" TextWrapping="Wrap"
+                                       Margin="0,6,0,0"/>
+                        </StackPanel>
+                        <Button Grid.Column="1" Style="{StaticResource SoftButton}" Content="配置 Key"
+                                Padding="18,8" VerticalAlignment="Center" Margin="16,0,0,0"
+                                AutomationProperties.Name="配置站点 API Key"
+                                Click="OpenApiKeyWindow_Click"/>
+                    </Grid>
+                </Border>
+
+                <TextBlock Text="精选 MOD" Style="{StaticResource SectionTitleText}" Margin="0,22,0,0"/>
+                <TextBlock Text="工具箱收录的插件已按游戏分类：进入对应游戏的专区，就能看到每个插件的功能、全部指令和版本下载，一个插件一张卡片。"
+                           Style="{StaticResource HintText}" Margin="0,5,0,0" TextWrapping="Wrap"/>
+                <StackPanel x:Name="MyModPanel" Margin="0,12,0,0"/>
+
+                <Grid Margin="0,26,0,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock Text="游戏 MOD 专区" Style="{StaticResource SectionTitleText}"/>
+                        <TextBlock Text="点开卡片进入该游戏专区，查看 MOD 下载站点、安装方式与使用提示。"
+                                   Style="{StaticResource HintText}" Margin="0,5,0,0" TextWrapping="Wrap"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center"
+                                Margin="16,0,0,0">
+                        <ToggleButton x:Name="InstalledOnlyToggle" Style="{StaticResource FilterToggle}"
+                                      Content="只看已安装的游戏" Cursor="Hand" VerticalAlignment="Center"
+                                      Margin="0,0,10,0"
+                                      ToolTip="按「我的游戏」识别到的本机游戏，只显示能装 MOD 的专区"
+                                      AutomationProperties.Name="只看已安装的游戏"
+                                      Checked="InstalledOnly_Changed" Unchecked="InstalledOnly_Changed"/>
+                        <Grid Width="300">
+                            <TextBox x:Name="GameSearchBox" Style="{StaticResource PclTextBox}"
+                                     TextChanged="GameSearchBox_TextChanged"
+                                     AutomationProperties.Name="搜索游戏专区"
+                                     ToolTip="按游戏名称、副标题或标签搜索专区"/>
+                            <TextBlock x:Name="GameSearchPlaceholder" Text="搜索游戏名称，例如 星露谷"
+                                       IsHitTestVisible="False" Margin="13,0,0,0" VerticalAlignment="Center"
+                                       FontSize="12" Foreground="{DynamicResource TextTertiaryBrush}"/>
+                        </Grid>
+                    </StackPanel>
+                </Grid>
+                <TextBlock x:Name="GameListHint" Style="{StaticResource HintText}" Margin="0,8,0,0"
+                           TextWrapping="Wrap" Visibility="Collapsed"/>
+                <ItemsControl x:Name="GameList" Margin="0,12,0,0" AutomationProperties.Name="游戏专区列表"
+                              ItemTemplate="{StaticResource GameCardTemplate}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                </ItemsControl>
+                <TextBlock x:Name="GameSearchEmpty" Visibility="Collapsed" Margin="0,6,0,0"
+                           Style="{StaticResource HintText}" TextWrapping="Wrap"
+                           Text="没有找到匹配的游戏专区，换个关键词试试；也可以在下面的「常用 MOD 网站」里搜索。"/>
+
+                <TextBlock Text="常用 MOD 网站" Style="{StaticResource SectionTitleText}" Margin="0,18,0,0"/>
+                <TextBlock Text="不针对单个游戏的综合站点，找不到对应游戏时可以在这里搜。"
+                           Style="{StaticResource HintText}" Margin="0,5,0,0" TextWrapping="Wrap"/>
+                <TextBlock Margin="0,6,0,0" Style="{StaticResource HintText}" TextWrapping="Wrap"
+                           Text="站点能力标注：「可查版本」站点开放版本查询接口，能自动比对最新版；「可直接下载」提供公开直链，可一键下到下载目录；「需 API Key」要申请密钥后才能自动读取；「仅网页」只能打开网站手动下载。工具箱收录的插件均支持版本检测与一键下载。"/>
+                <ItemsControl x:Name="SiteList" Margin="0,12,0,0"
+                              ItemTemplate="{StaticResource SiteTemplate}"/>
+
+                <TextBlock Text="提示：MOD 都来自官方或社区站点，版权归原作者所有；安装前建议先备份存档与原始文件。"
+                           Style="{StaticResource HintText}" Margin="0,4,0,8" TextWrapping="Wrap"/>
+            </StackPanel>
+        </ScrollViewer>
+
+        <!-- 单个游戏专区：返回 + 宣传横幅 + 站点 + 使用提示 -->
+        <ScrollViewer x:Name="GameScroll" VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed">
+            <StackPanel x:Name="GamePanel"/>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

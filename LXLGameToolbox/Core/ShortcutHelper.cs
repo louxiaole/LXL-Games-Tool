@@ -7,6 +7,15 @@ namespace LXLGameToolbox.Core;
 /// <summary>创建 Windows 快捷方式（.lnk）。</summary>
 public static class ShortcutHelper
 {
+    /// <summary>在桌面创建指向工具箱自身的快捷方式，返回 .lnk 路径。</summary>
+    public static string CreateAppShortcut()
+    {
+        var exePath = Environment.ProcessPath;
+        if (string.IsNullOrWhiteSpace(exePath))
+            throw new InvalidOperationException("无法确定工具箱主程序位置。");
+        return CreateDesktopShortcut(AppState.AppName, exePath, "LXL 游戏工具箱 · 快速启动");
+    }
+
     /// <summary>在桌面创建指向指定程序的快捷方式，返回 .lnk 路径。</summary>
     public static string CreateDesktopShortcut(string name, string targetPath, string description)
     {

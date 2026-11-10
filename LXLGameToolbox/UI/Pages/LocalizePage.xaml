@@ -1,0 +1,26 @@
+<UserControl x:Class="LXLGameToolbox.UI.Pages.LocalizePage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+        </Grid.RowDefinitions>
+
+        <!-- 页头 -->
+        <StackPanel>
+            <StackPanel Orientation="Horizontal">
+                <Button x:Name="BackButton" Style="{StaticResource GhostButton}" Content="&#xE72B; 返回"
+                        FontFamily="Segoe MDL2 Assets, Microsoft YaHei UI" Padding="8,4" Margin="0,0,10,0"
+                        Visibility="Collapsed" Click="Back_Click"/>
+                <TextBlock Text="MOD 汉化" Style="{StaticResource PageTitleText}"/>
+            </StackPanel>
+            <TextBlock x:Name="HintTextBlock" Style="{StaticResource HintText}" Margin="0,4,0,0"
+                       Text="选择游戏专区，自动识别已安装的 MOD，提取文本并机翻为中文（写回前自动备份，可一键还原）"/>
+        </StackPanel>
+
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" Margin="0,10,0,0">
+            <WrapPanel x:Name="CardHost"/>
+        </ScrollViewer>
+    </Grid>
+</UserControl>

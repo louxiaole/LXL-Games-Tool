@@ -28,6 +28,20 @@ public partial class AboutPage : UserControl
               $"第三方软件建议安装到：{AppState.AppsDir}";
     }
 
+    private void CreateShortcut_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var linkPath = ShortcutHelper.CreateAppShortcut();
+            AppState.SetStatus("已在桌面创建快捷方式：" + linkPath);
+        }
+        catch (Exception ex)
+        {
+            Logger.Error("创建桌面快捷方式失败：" + ex.Message);
+            AppState.SetStatus("创建桌面快捷方式失败，请查看日志");
+        }
+    }
+
     private void OpenLxlpcl_Click(object sender, RoutedEventArgs e) =>
         OpenUrl("https://github.com/louxiaole/LXLPCL");
 

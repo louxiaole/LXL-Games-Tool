@@ -79,7 +79,7 @@
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
 
-            <TextBlock Text="提示：下载完成后第三方软件会自动启动安装向导；自制工具会直接解压安装并刷新卡片状态。"
+            <TextBlock Text="提示：下载完成后第三方软件会自动启动安装向导；工具箱收录的工具会直接解压安装并刷新卡片状态。"
                        Style="{StaticResource HintText}" Margin="0,4,0,8" TextWrapping="Wrap"/>
         </StackPanel>
     </ScrollViewer>

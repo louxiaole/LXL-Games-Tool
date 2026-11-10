@@ -93,6 +93,7 @@
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
 
                         <TextBlock Text="最新版本" Style="{StaticResource CaptionText}" Margin="0,0,0,9"/>
@@ -107,16 +108,26 @@
                         <TextBlock x:Name="SourceText" Grid.Row="2" Grid.Column="1" Text="—" FontSize="12"
                                    Margin="0,0,0,9"/>
 
-                        <TextBlock Grid.Row="3" Text="安装位置" Style="{StaticResource CaptionText}" Margin="0,0,0,9"/>
-                        <TextBlock x:Name="PathText" Grid.Row="3" Grid.Column="1" Text="—" FontSize="12"
+                        <TextBlock Grid.Row="3" Text="下载网站" Style="{StaticResource CaptionText}" Margin="0,0,0,9"/>
+                        <StackPanel Grid.Row="3" Grid.Column="1" Margin="0,0,0,9">
+                            <Button x:Name="WebsiteButton" Style="{StaticResource LinkButton}" FontSize="12"
+                                    Padding="0" HorizontalAlignment="Left" Content="下载网站"
+                                    Visibility="Collapsed" Click="Website_Click"/>
+                            <TextBlock x:Name="WebsiteNoneText" Text="暂无在线下载地址（本地程序）" FontSize="12"
+                                       Foreground="{DynamicResource TextTertiaryBrush}" Visibility="Collapsed"
+                                       TextWrapping="Wrap"/>
+                        </StackPanel>
+
+                        <TextBlock Grid.Row="4" Text="安装位置" Style="{StaticResource CaptionText}" Margin="0,0,0,9"/>
+                        <TextBlock x:Name="PathText" Grid.Row="4" Grid.Column="1" Text="—" FontSize="12"
                                    Margin="0,0,0,9" TextWrapping="Wrap"/>
 
-                        <TextBlock Grid.Row="4" Text="安装包大小" Style="{StaticResource CaptionText}" Margin="0,0,0,9"/>
-                        <TextBlock x:Name="SizeText" Grid.Row="4" Grid.Column="1" Text="—" FontSize="12"
+                        <TextBlock Grid.Row="5" Text="安装包大小" Style="{StaticResource CaptionText}" Margin="0,0,0,9"/>
+                        <TextBlock x:Name="SizeText" Grid.Row="5" Grid.Column="1" Text="—" FontSize="12"
                                    Margin="0,0,0,9"/>
 
-                        <TextBlock Grid.Row="5" Text="发布时间" Style="{StaticResource CaptionText}"/>
-                        <TextBlock x:Name="DateText" Grid.Row="5" Grid.Column="1" Text="—" FontSize="12"/>
+                        <TextBlock Grid.Row="6" Text="发布时间" Style="{StaticResource CaptionText}"/>
+                        <TextBlock x:Name="DateText" Grid.Row="6" Grid.Column="1" Text="—" FontSize="12"/>
                     </Grid>
                 </Border>
 

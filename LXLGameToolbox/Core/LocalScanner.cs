@@ -18,6 +18,9 @@ public sealed class LocalToolInfo
 
     /// <summary>是否安装在工具箱自己的 tools / apps 目录内（可由工具箱直接删除）。</summary>
     public bool IsManaged { get; init; }
+
+    /// <summary>是否由工具箱安装（有安装记录），即使装在用户自选目录也可由工具箱删除。</summary>
+    public bool IsToolboxInstalled { get; init; }
 }
 
 /// <summary>
@@ -86,13 +89,14 @@ public static class LocalScanner
 
     private static LocalToolInfo? ResolveCore(ToolDefinition tool)
     {
-        if (!tool.IsSelf) return ScanInstalledFolders(tool);
-
+        // 工具箱装过的（含第三方便携包）优先使用记录中的位置，避免又扫到别处的旧副本
         var record = Installer.ReadRecord(tool);
         if (record != null && !string.IsNullOrEmpty(record.ExePath) && File.Exists(record.ExePath))
         {
-            return Create(record.ExePath, record.Version, "工具箱安装");
+            return Create(record.ExePath, record.Version, "工具箱安装", true);
         }
+
+        if (!tool.IsSelf) return ScanInstalledFolders(tool);
 
         var root = WorkspaceRoot;
         if (root != null)
@@ -109,7 +113,8 @@ public static class LocalScanner
         return ScanInstalledFolders(tool);
     }
 
-    private static LocalToolInfo Create(string exePath, string version, string source)
+    private static LocalToolInfo Create(string exePath, string version, string source,
+        bool toolboxInstalled = false)
     {
         var directory = Path.GetDirectoryName(exePath) ?? "";
         return new LocalToolInfo
@@ -119,6 +124,7 @@ public static class LocalScanner
             Source = source,
             InstallDir = directory,
             IsManaged = AppState.IsManagedPath(exePath),
+            IsToolboxInstalled = toolboxInstalled,
             UninstallerPath = FindUninstaller(directory)
         };
     }

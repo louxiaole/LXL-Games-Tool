@@ -157,10 +157,14 @@ public sealed class ToolItem : INotifyPropertyChanged
                 StatusText = "未安装";
                 StatusBrush = InstallBrush;
                 StatusBackground = InstallBackground;
-                PrimaryText = Tool.CanDirectInstall ? "下载并安装" : "官网下载";
+                PrimaryText = Tool.CanDirectInstall
+                    ? Tool.DirectInstallIsZip ? "下载并解压" : "下载并安装"
+                    : "官网下载";
                 PrimaryAction = Tool.CanDirectInstall ? ToolAction.DownloadInstaller : ToolAction.OpenSite;
                 VersionText = Tool.CanDirectInstall
-                    ? "官方安装包 · 工具箱内直接下载安装"
+                    ? Tool.DirectInstallIsZip
+                        ? "官方便携包 · 选目录后自动解压，无需安装"
+                        : "官方安装包 · 工具箱内直接下载安装"
                     : Tool.ZoneId == ZoneRegistry.Lan
                         ? "前往官网登录后获取安装包"
                         : "前往官网获取安装包与版本更新";
@@ -271,7 +275,13 @@ public sealed class ToolItem : INotifyPropertyChanged
     {
         Progress = Math.Clamp(percent, 0, 100);
         BusyText = text;
-        RaiseAll();
+        Raise(nameof(Progress), nameof(BusyText));
+    }
+
+    private void Raise(params string[] names)
+    {
+        foreach (var name in names)
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
     }
 
     private void RaiseAll()

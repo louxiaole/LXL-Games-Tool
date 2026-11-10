@@ -1,0 +1,137 @@
+<UserControl x:Class="LXLGameToolbox.UI.Pages.SponsorPage"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             Background="Transparent">
+
+    <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <StackPanel MaxWidth="740" HorizontalAlignment="Left">
+
+            <StackPanel>
+                <TextBlock Text="赞助支持" Style="{StaticResource PageTitleText}"/>
+                <TextBlock Text="工具箱完全免费，如果它帮到了你，可以请我喝杯奶茶 ☕"
+                           Style="{StaticResource HintText}" Margin="0,6,0,0"/>
+            </StackPanel>
+
+            <Border Style="{StaticResource Card}" Padding="20" Margin="0,16,0,0">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+
+                    <Border Width="54" Height="54" CornerRadius="14" Background="{DynamicResource AccentGradientBrush}"
+                            VerticalAlignment="Top">
+                        <TextBlock Text="&#xEB51;" FontFamily="Segoe MDL2 Assets" FontSize="22" Foreground="White"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+
+                    <StackPanel Grid.Column="1" Margin="16,0,0,0">
+                        <TextBlock Text="感谢每一位赞助者" FontSize="15" FontWeight="SemiBold"/>
+                        <TextBlock Text="赞助会用于维护服务器、测试游戏环境，以及继续打磨工具和 MOD。金额随意，心意最重要；不赞助也能正常使用全部功能。"
+                                   FontSize="12" TextWrapping="Wrap" LineHeight="20" Margin="0,8,0,0"
+                                   Foreground="{DynamicResource TextSecondaryBrush}"/>
+                    </StackPanel>
+                </Grid>
+            </Border>
+
+            <TextBlock Text="扫码赞助" Style="{StaticResource SectionTitleText}" Margin="0,22,0,0"/>
+
+            <Grid Margin="0,10,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="14"/>
+                    <ColumnDefinition Width="*"/>
+                </Grid.ColumnDefinitions>
+
+                <Border Grid.Column="0" Style="{StaticResource Card}" Padding="18">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <Border Style="{StaticResource Badge}" Background="{DynamicResource SuccessLightBrush}"
+                                    VerticalAlignment="Center">
+                                <TextBlock Text="微信" FontSize="10" Foreground="{DynamicResource SuccessBrush}"/>
+                            </Border>
+                            <TextBlock Text="微信扫码赞助" FontSize="13" FontWeight="SemiBold" Margin="8,0,0,0"
+                                       VerticalAlignment="Center"/>
+                        </StackPanel>
+
+                        <Border Width="200" Height="200" CornerRadius="10" Margin="0,14,0,0"
+                                HorizontalAlignment="Center" Background="White"
+                                BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
+                                ClipToBounds="True">
+                            <Image Source="pack://application:,,,/Assets/sponsor/wechat.png" Stretch="Uniform"
+                                   RenderOptions.BitmapScalingMode="HighQuality"
+                                   AutomationProperties.Name="微信赞助二维码"/>
+                        </Border>
+
+                        <TextBlock Text="微信扫一扫，赞赏金额自选" Style="{StaticResource HintText}"
+                                   HorizontalAlignment="Center" Margin="0,12,0,0" TextAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+
+                <Border Grid.Column="2" Style="{StaticResource Card}" Padding="18">
+                    <StackPanel>
+                        <StackPanel Orientation="Horizontal">
+                            <Border Style="{StaticResource Badge}" Background="{DynamicResource AccentLightBrush}"
+                                    VerticalAlignment="Center">
+                                <TextBlock Text="支付宝" FontSize="10" Foreground="{DynamicResource AccentTextBrush}"/>
+                            </Border>
+                            <TextBlock Text="支付宝扫码赞助" FontSize="13" FontWeight="SemiBold" Margin="8,0,0,0"
+                                       VerticalAlignment="Center"/>
+                        </StackPanel>
+
+                        <Border Width="200" Height="200" CornerRadius="10" Margin="0,14,0,0"
+                                HorizontalAlignment="Center" Background="White"
+                                BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
+                                ClipToBounds="True">
+                            <Image Source="pack://application:,,,/Assets/sponsor/alipay.png" Stretch="Uniform"
+                                   RenderOptions.BitmapScalingMode="HighQuality"
+                                   AutomationProperties.Name="支付宝赞助二维码"/>
+                        </Border>
+
+                        <TextBlock Text="支付宝扫一扫，赞赏金额自选" Style="{StaticResource HintText}"
+                                   HorizontalAlignment="Center" Margin="0,12,0,0" TextAlignment="Center"/>
+                    </StackPanel>
+                </Border>
+            </Grid>
+
+            <TextBlock Text="爱发电" Style="{StaticResource SectionTitleText}" Margin="0,22,0,0"/>
+
+            <Border Style="{StaticResource FlatCard}" Padding="18" Margin="0,10,0,0">
+                <Grid>
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+
+                    <Border Width="42" Height="42" CornerRadius="11" Background="#FF946CE6"
+                            VerticalAlignment="Center">
+                        <TextBlock Text="爱" Foreground="White" FontSize="17" FontWeight="Bold"
+                                   HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                    </Border>
+
+                    <StackPanel Grid.Column="1" Margin="14,0,12,0" VerticalAlignment="Center">
+                        <TextBlock Text="爱发电 · LX_Games520" FontSize="13" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="AfdianLink" Text="afdian.com/a/LX_Games520" FontSize="11"
+                                   Margin="0,4,0,0" Foreground="{DynamicResource TextTertiaryBrush}"/>
+                    </StackPanel>
+
+                    <Button Grid.Column="2" Style="{StaticResource PrimaryButton}" Content="前往爱发电"
+                            Padding="18,8" VerticalAlignment="Center"
+                            AutomationProperties.Name="前往爱发电"
+                            Click="OpenAfdian_Click"/>
+                </Grid>
+            </Border>
+
+            <Border Style="{StaticResource FlatCard}" Padding="16" Margin="0,16,0,0">
+                <StackPanel>
+                    <TextBlock Text="说明" Style="{StaticResource CardTitleText}"/>
+                    <TextBlock Text="· 赞助完全自愿，不影响任何功能的正常使用。&#10;· 赞助时可以在备注里留下你的昵称，我会记录在赞助名单中（可选）。&#10;· 二维码与爱发电链接均为本人账号，请确认收款方名称为 LX_Games520 后再付款。"
+                               FontSize="11" TextWrapping="Wrap" LineHeight="20" Margin="0,8,0,0"
+                               Foreground="{DynamicResource TextTertiaryBrush}"/>
+                </StackPanel>
+            </Border>
+
+        </StackPanel>
+    </ScrollViewer>
+</UserControl>

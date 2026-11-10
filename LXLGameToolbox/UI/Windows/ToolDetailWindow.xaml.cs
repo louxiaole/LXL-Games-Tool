@@ -12,6 +12,14 @@ public partial class ToolDetailWindow : Window
     private readonly ToolItem _item;
     private DownloadTask? _task;
 
+    /// <summary>「下载网站」行要打开的地址；空字符串表示没有在线地址。</summary>
+    private string _websiteUrl = "";
+
+    /// <summary>本机程序的文件日期与目录大小只算一次，避免每次刷新都扫目录。</summary>
+    private string _localInfoPath = "";
+    private string _localDateText = "";
+    private long _localSizeBytes;
+
     public ToolDetailWindow(ToolItem item)
     {
         InitializeComponent();
@@ -34,8 +42,14 @@ public partial class ToolDetailWindow : Window
             ((SolidColorBrush)item.ZoneBrush).Color.B));
         DescriptionText.Text = item.Description;
         RepoText.Text = item.Tool.HasGitHub ? item.Tool.RepoUrl : item.Tool.HomepageUrl;
+        RepoText.Visibility = RepoText.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        SetupWebsite(item.Tool);
 
-        Loaded += async (_, _) => await LoadInfoAsync();
+        Loaded += async (_, _) =>
+        {
+            ThemeManager.ApplyUiScale(this);
+            await LoadInfoAsync();
+        };
         Closed += (_, _) =>
         {
             // 关闭详情窗口不取消后台下载，任务会继续并在「下载中心」显示
@@ -46,7 +60,12 @@ public partial class ToolDetailWindow : Window
         UpdateUi();
     }
 
-    private void OnItemChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e) => UpdateUi();
+    // 进度类属性变化由 OnTaskChanged 单独处理，这里只响应状态类变化，避免每个进度 tick 都整窗刷新
+    private void OnItemChanged(object? sender, System.ComponentModel.PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName is nameof(ToolItem.Progress) or nameof(ToolItem.BusyText)) return;
+        UpdateUi();
+    }
 
     // ---------- 版本信息 ----------
 
@@ -60,9 +79,13 @@ public partial class ToolDetailWindow : Window
                   "装好后回到工具箱点击「扫描本地」即可自动接管并一键启动。\n\n" +
                   "使用提示：开启隧道前请确认端口与本地服务已启动，联机时只把端口分享给信任的好友。"
                 : _item.Tool.CanDirectInstall
-                    ? "本专区收录第三方软件，安装包与版本更新由官方提供。工具箱内可直接下载官方安装包并启动安装向导，" +
-                      "安装完成后点击「扫描本地」即可自动接管本机已装版本。\n\n" +
-                      "使用提示：修改器请在单机 / 离线模式下使用，避免在联机或反作弊环境开启。"
+                    ? _item.Tool.DirectInstallIsZip
+                        ? "本专区收录第三方软件，安装包与版本更新由官方提供。MTool 这类工具官方只提供免安装压缩包，" +
+                          "工具箱会在你选好的目录里直接下载解压，解压完就能启动，无需跑安装向导。\n\n" +
+                          "使用提示：修改器与翻译工具请在单机 / 离线模式下使用，避免在联机或反作弊环境开启。"
+                        : "本专区收录第三方软件，安装包与版本更新由官方提供。工具箱内可直接下载官方安装包并启动安装向导，" +
+                          "安装完成后点击「扫描本地」即可自动接管本机已装版本。\n\n" +
+                          "使用提示：修改器请在单机 / 离线模式下使用，避免在联机或反作弊环境开启。"
                     : "本专区收录第三方软件，安装包与版本更新由官方提供，工具箱负责快速跳转与本机已装版本的启动管理。\n\n" +
                       "使用提示：修改器请在单机 / 离线模式下使用，避免在联机或反作弊环境开启。";
             UpdateUi();
@@ -72,7 +95,7 @@ public partial class ToolDetailWindow : Window
         // 自制但未接入自动更新的工具（如小乐商店百科）：只做本地检测与启动
         if (!_item.Tool.HasGitHub && _item.Tool.IsSelf)
         {
-            ChangelogText.Text = "该工具为小乐自制，尚未接入在线自动更新，工具箱负责检测本机安装情况并一键启动。\n\n" +
+            ChangelogText.Text = "该工具尚未接入在线自动更新，工具箱负责检测本机安装情况并一键启动。\n\n" +
                                  "如果工具箱没有自动检测到程序，可点击「选择本地程序」手动指定主程序路径，之后会一直记住。";
             UpdateUi();
             return;
@@ -93,6 +116,97 @@ public partial class ToolDetailWindow : Window
         AppState.SetStatus(release == null
             ? $"{_item.Name} 版本信息获取失败"
             : $"{_item.Name} 最新版本 {release.Tag}");
+    }
+
+    // ---------- 下载网站与本机程序信息 ----------
+
+    /// <summary>显示该工具对应的下载网站：自制工具用 GitHub Releases，第三方用官网下载页。</summary>
+    private void SetupWebsite(ToolDefinition tool)
+    {
+        _websiteUrl = tool.HasGitHub
+            ? tool.ReleasesUrl
+            : !string.IsNullOrWhiteSpace(tool.SiteUrl) ? tool.SiteUrl : "";
+
+        if (_websiteUrl.Length == 0)
+        {
+            WebsiteNoneText.Visibility = Visibility.Visible;
+            return;
+        }
+
+        WebsiteButton.Content = _websiteUrl
+            .Replace("https://", "", StringComparison.OrdinalIgnoreCase)
+            .Replace("http://", "", StringComparison.OrdinalIgnoreCase)
+            .TrimEnd('/');
+        WebsiteButton.Visibility = Visibility.Visible;
+    }
+
+    private void Website_Click(object sender, RoutedEventArgs e)
+    {
+        if (_websiteUrl.Length > 0) OpenUrl(_websiteUrl, "下载网站");
+    }
+
+    /// <summary>
+    /// 没有在线版本信息时，用本机程序的文件日期与所在目录大小补上「发布时间 / 安装包大小」，
+    /// 只读一次并缓存，程序路径变化（重新选择本地程序）后重新读取。
+    /// </summary>
+    private void FillLocalFileInfo()
+    {
+        var local = _item.Local;
+        if (local == null || string.IsNullOrWhiteSpace(local.ExePath)) return;
+
+        if (!string.Equals(_localInfoPath, local.ExePath, StringComparison.OrdinalIgnoreCase))
+        {
+            _localInfoPath = local.ExePath;
+            _localDateText = "";
+            _localSizeBytes = 0;
+            try
+            {
+                if (File.Exists(local.ExePath))
+                    _localDateText = File.GetLastWriteTime(local.ExePath).ToString("yyyy-MM-dd");
+            }
+            catch (Exception ex)
+            {
+                Logger.Info($"读取程序日期失败：{ex.Message}");
+            }
+
+            _localSizeBytes = FolderSize(Path.GetDirectoryName(local.ExePath));
+        }
+
+        if (DateText.Text == "—" && _localDateText.Length > 0) DateText.Text = _localDateText;
+        if (SizeText.Text == "—" && _localSizeBytes > 0)
+            SizeText.Text = VersionUtil.FormatSize(_localSizeBytes);
+    }
+
+    /// <summary>统计程序目录的大小；文件很多或没有权限时返回已统计到的部分。</summary>
+    private static long FolderSize(string? folder)
+    {
+        if (string.IsNullOrWhiteSpace(folder) || !Directory.Exists(folder)) return 0;
+
+        try
+        {
+            long total = 0;
+            var count = 0;
+            foreach (var file in Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories))
+            {
+                try
+                {
+                    total += new FileInfo(file).Length;
+                }
+                catch
+                {
+                    // 个别文件无权限时跳过
+                }
+
+                if (++count >= 4000) break;
+            }
+
+            return total;
+        }
+        catch (Exception ex)
+        {
+            Logger.Info($"统计程序目录大小失败：{ex.Message}");
+            return 0;
+        }
     }
 
     private void UpdateUi()
@@ -132,6 +246,7 @@ public partial class ToolDetailWindow : Window
                 ActionButton.Content = "处理中 ...";
                 ActionButton.IsEnabled = false;
             }
+            FillLocalFileInfo();
             return;
         }
 
@@ -158,12 +273,16 @@ public partial class ToolDetailWindow : Window
                                      "使用提示：修改器请在单机 / 离线模式下使用，避免在联机或反作弊环境开启。";
 
             ActionButton.Content = local == null
-                ? (_item.Tool.CanDirectInstall ? "下载并安装" : "前往官网下载")
+                ? (_item.Tool.CanDirectInstall
+                    ? _item.Tool.DirectInstallIsZip ? "下载并解压" : "下载并安装"
+                    : "前往官网下载")
                 : "启动";
             ActionButton.IsEnabled = !_item.IsBusy;
             ActionButton.ToolTip = local == null
                 ? _item.Tool.CanDirectInstall
-                    ? "在工具箱内直接下载官方安装包并启动安装程序"
+                    ? _item.Tool.DirectInstallIsZip
+                        ? "选择目录后在工具内下载官方免安装包并自动解压"
+                        : "在工具箱内直接下载官方安装包并启动安装程序"
                     : "在浏览器中打开官方下载页面"
                 : null;
 
@@ -178,6 +297,9 @@ public partial class ToolDetailWindow : Window
                 ActionButton.IsEnabled = false;
                 UpdateButton.Visibility = Visibility.Collapsed;
             }
+
+            // 第三方软件没有在线发布时间时，用本机已装程序的文件日期补上
+            if (local != null) FillLocalFileInfo();
             return;
         }
 
@@ -191,6 +313,9 @@ public partial class ToolDetailWindow : Window
             : string.IsNullOrWhiteSpace(release.Body)
                 ? "该版本没有填写更新说明。"
                 : release.Body.Trim();
+
+        // 版本信息获取失败时，退回显示本机程序的日期与目录大小
+        if (release == null && local != null) FillLocalFileInfo();
 
         ReinstallButton.Visibility = local != null && !_item.HasUpdate && !_item.IsBusy &&
                                      release?.HasAsset == true
@@ -267,7 +392,11 @@ public partial class ToolDetailWindow : Window
         {
             if (_item.Local == null)
             {
-                if (_item.Tool.CanDirectInstall) DownloadInstallerAsync();
+                if (_item.Tool.CanDirectInstall)
+                {
+                    if (_item.Tool.DirectInstallIsZip) StartPortable();
+                    else DownloadInstallerAsync();
+                }
                 else OpenUrl(_item.Tool.SiteUrl, "官网下载页");
                 return;
             }
@@ -303,11 +432,33 @@ public partial class ToolDetailWindow : Window
         BindTask(task, $"正在下载 {_item.Name} 安装包 ...");
     }
 
+    /// <summary>便携压缩包：选好目录后在后台下载解压。</summary>
+    private void StartPortable()
+    {
+        if (_task != null && _task.IsRunning) return;
+
+        var targetDir = ToolOperations.ChooseInstallDir(this, _item);
+        if (targetDir == null) return;
+
+        var task = DownloadCenter.Find(_item.Tool.Id) ?? DownloadCenter.StartPortable(_item, targetDir);
+        if (task == null) return;
+
+        BindTask(task, $"正在下载 {_item.Name} 官方便携包 ...");
+    }
+
     private void InstallAsync(ReleaseInfo release)
     {
         if (_task != null && _task.IsRunning) return;
 
-        var task = DownloadCenter.Find(_item.Tool.Id) ?? DownloadCenter.StartInstall(_item, release);
+        // 首次安装时自己选安装目录；已安装（更新）直接沿用工具箱原安装目录
+        string? installDir = _item.Local is { IsToolboxInstalled: true } local ? local.InstallDir : null;
+        if (_item.Local == null)
+        {
+            installDir = ToolOperations.ChooseInstallDir(this, _item);
+            if (installDir == null) return;
+        }
+
+        var task = DownloadCenter.Find(_item.Tool.Id) ?? DownloadCenter.StartInstall(_item, release, installDir);
         if (task == null) return;
 
         BindTask(task, $"正在下载 {_item.Name} {release.DisplayVersion} ...");
@@ -405,9 +556,9 @@ public partial class ToolDetailWindow : Window
         InstallAsync(release);
     }
 
-    private void Uninstall_Click(object sender, RoutedEventArgs e)
+    private async void Uninstall_Click(object sender, RoutedEventArgs e)
     {
-        ToolOperations.Uninstall(this, _item);
+        await ToolOperations.Uninstall(this, _item);
         UpdateUi();
     }
 
@@ -470,8 +621,8 @@ public partial class ToolDetailWindow : Window
     {
         try
         {
-            Directory.CreateDirectory(AppState.DownloadDir);
-            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{AppState.DownloadDir}\"") { UseShellExecute = true });
+            Directory.CreateDirectory(ConfigStore.DownloadDir);
+            Process.Start(new ProcessStartInfo("explorer.exe", $"\"{ConfigStore.DownloadDir}\"") { UseShellExecute = true });
         }
         catch (Exception ex)
         {

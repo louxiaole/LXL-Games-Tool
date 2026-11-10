@@ -2,6 +2,7 @@ using System.Collections.ObjectModel;
 using System.Windows;
 using System.Windows.Controls;
 using LXLGameToolbox.Core;
+using LXLGameToolbox.UI.Windows;
 
 namespace LXLGameToolbox.UI.Pages;
 
@@ -33,7 +34,7 @@ public partial class UpdateLogPage : UserControl
             _releases.Clear();
             foreach (var release in releases) _releases.Add(release);
 
-            var latest = releases.FirstOrDefault();
+            var latest = NewestRelease();
             var newer = latest != null && UpdateService.IsNewer(latest);
 
             if (releases.Count == 0)
@@ -67,6 +68,29 @@ public partial class UpdateLogPage : UserControl
         }
     }
 
+    /// <summary>列表里的最高版本（Release 接口按发布时间排序，最新的发布不一定版本号最高）。</summary>
+    private ReleaseInfo? NewestRelease() =>
+        _releases
+            .OrderByDescending(release => release.DisplayVersion,
+                Comparer<string>.Create(VersionUtil.Compare))
+            .FirstOrDefault();
+
+    /// <summary>手动查看当前版本的更新内容（与升级后首次启动的弹窗相同）。</summary>
+    private async void Notes_Click(object sender, RoutedEventArgs e)
+    {
+        NotesButton.IsEnabled = false;
+        try
+        {
+            var notes = await UpdateService.GetNotesAsync(AppState.VersionText);
+            var window = new ChangelogWindow(AppState.VersionText, notes) { Owner = Window.GetWindow(this) };
+            window.ShowDialog();
+        }
+        finally
+        {
+            NotesButton.IsEnabled = true;
+        }
+    }
+
     private async void Check_Click(object sender, RoutedEventArgs e)
     {
         GitHubClient.ClearCache();
@@ -75,7 +99,7 @@ public partial class UpdateLogPage : UserControl
 
     private async void Update_Click(object sender, RoutedEventArgs e)
     {
-        var latest = _releases.FirstOrDefault();
+        var latest = NewestRelease();
         if (latest == null || !UpdateService.IsNewer(latest))
         {
             await LoadAsync(true);
