@@ -108,6 +108,15 @@ public sealed class ModFramework
     /// <summary>已知的官方直链文件地址。</summary>
     public string DirectUrl { get; init; } = "";
 
+    /// <summary>直链地址末尾没有文件名时（例如下载接口只有一串 id）用它指定保存的压缩包名。</summary>
+    public string DirectFileName { get; init; } = "";
+
+    /// <summary>MOD 模式的启动程序（相对游戏安装目录），为空表示该游戏不需要特殊启动方式。</summary>
+    public string LaunchExe { get; init; } = "";
+
+    /// <summary>MOD 模式的启动参数，例如 SCUM 的 -nobattleye -fileopenlog。</summary>
+    public string LaunchArgs { get; init; } = "";
+
     /// <summary>是否支持下载后自动解压安装到识别到的游戏目录。</summary>
     public bool AutoInstall { get; init; }
 
@@ -1325,6 +1334,22 @@ public static class ModRegistry
     private static readonly Dictionary<string, IReadOnlyList<ModFramework>> Frameworks =
         new(StringComparer.OrdinalIgnoreCase)
         {
+            ["scum"] = new[]
+            {
+                new ModFramework
+                {
+                    Name = "UE4SS（SCUM 脚本加载器）",
+                    Note = "SCUM 客户端脚本 MOD 的前置，自动解压到 SCUM\\Binaries\\Win64，MOD 放 ue4ss\\Mods 下。",
+                    Url = "https://scum-mod.com/ue4ss",
+                    DirectUrl = "https://scum-mod.com/api/ue4ss-download/cmsbk4qev0002ol27k509kqp6",
+                    DirectFileName = "UE4SS_SCUM-Clean.zip",
+                    AutoInstall = true,
+                    InstallSubDir = "SCUM/Binaries/Win64",
+                    DetectPath = "SCUM/Binaries/Win64/ue4ss/UE4SS.dll",
+                    LaunchExe = "SCUM/Binaries/Win64/SCUM.exe",
+                    LaunchArgs = "-nobattleye -fileopenlog"
+                }
+            },
             ["skyrim"] = new[]
             {
                 new ModFramework { Name = "SKSE", Note = "天际脚本扩展，绝大多数插件的前置。", Url = "https://skse.silverlock.org", DetectPath = "skse64_loader.exe" },

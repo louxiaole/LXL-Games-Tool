@@ -307,7 +307,10 @@ public static class InstalledGameScanner
                         || n.Contains("schedule i") || n == "peak" || n.Contains("r.e.p.o")
                         || n.Contains("ultrakill") || n.Contains("among us")
                 => Path.Combine(installPath, "BepInEx", "plugins"),
-            var n when n.Contains("palworld") => Path.Combine(installPath, "Pal", "Content", "Paks", "~mods"),
+            var n when n.Contains("palworld")
+                => Directory.Exists(Path.Combine(installPath, "Pal", "Binaries", "Win64", "BepInEx", "plugins"))
+                    ? Path.Combine(installPath, "Pal", "Binaries", "Win64", "BepInEx", "plugins")
+                    : Path.Combine(installPath, "Pal", "Content", "Paks", "~mods"),
             var n when n.Contains("elden ring") => Path.Combine(installPath, "mod"),
             var n when n.Contains("witcher 3") => Path.Combine(installPath, "mods"),
             var n when n.Contains("mount & blade") => Path.Combine(installPath, "Modules"),
@@ -320,6 +323,30 @@ public static class InstalledGameScanner
             var n when n.Contains("barotrauma") => Path.Combine(installPath, "LocalMods"),
             var n when n.Contains("my summer car") => Path.Combine(installPath, "Mods"),
             var n when n.Contains("binding of isaac") => Path.Combine(installPath, "mods"),
+            var n when n == "scum" => Path.Combine(installPath, "SCUM", "Binaries", "Win64", "ue4ss", "Mods"),
+            var n when n.Contains("ark: survival evolved") || n == "ark" => Path.Combine(installPath, "ShooterGame", "Content", "Mods"),
+            var n when n.Contains("7 days to die") => Path.Combine(installPath, "Mods"),
+            var n when n.Contains("kenshi") => Path.Combine(installPath, "mods"),
+            var n when n.Contains("project zomboid") => Path.Combine(documents, "Zomboid", "mods"),
+            var n when n.Contains("stellaris") => Path.Combine(documents, "Paradox Interactive", "Stellaris", "mod"),
+            var n when n.Contains("hearts of iron iv") => Path.Combine(documents, "Paradox Interactive", "Hearts of Iron IV", "mod"),
+            var n when n.Contains("europa universalis iv") => Path.Combine(documents, "Paradox Interactive", "Europa Universalis IV", "mod"),
+            var n when n.Contains("crusader kings iii") => Path.Combine(documents, "Paradox Interactive", "Crusader Kings III", "mod"),
+            var n when n.Contains("victoria 3") => Path.Combine(documents, "Paradox Interactive", "Victoria 3", "mod"),
+            var n when n.Contains("xcom 2") => Path.Combine(installPath, "XComGame", "Mods"),
+            var n when n.Contains("satisfactory") => Path.Combine(installPath, "FactoryGame", "Mods"),
+            var n when n.Contains("timberborn") => Path.Combine(installPath, "Mods"),
+            var n when n.Contains("beamng") => Path.Combine(installPath, "mods"),
+            var n when n.Contains("euro truck simulator 2") => Path.Combine(documents, "Euro Truck Simulator 2", "mod"),
+            var n when n.Contains("american truck simulator") => Path.Combine(documents, "American Truck Simulator", "mod"),
+            var n when n.Contains("farming simulator 25") => Path.Combine(documents, "My Games", "FarmingSimulator2025", "mods"),
+            var n when n.Contains("farming simulator 22") => Path.Combine(documents, "My Games", "FarmingSimulator2022", "mods"),
+            var n when n.Contains("stalker 2") => Path.Combine(installPath, "Stalker2", "Content", "Paks", "~mods"),
+            var n when n.Contains("deep rock galactic") => Path.Combine(installPath, "FSD", "Binaries", "Win64", "BepInEx", "plugins"),
+            var n when n.Contains("dyson sphere") || n.Contains("v rising") || n.Contains("enshrouded")
+                        || n.Contains("green hell") || n.Contains("subnautica") => Path.Combine(installPath, "BepInEx", "plugins"),
+            var n when n.Contains("oxygen not included") => Path.Combine(installPath, "mods"),
+            var n when n.Contains("conan exiles") => Path.Combine(installPath, "ConanSandbox", "Mods"),
             _ => null
         };
 
@@ -327,6 +354,22 @@ public static class InstalledGameScanner
 
         // 没收录的游戏：优先用现成的框架插件目录，其次才是通用的 Mods 文件夹；
         // 绝不能把游戏根目录当成 MOD 目录，否则会把游戏本体的 dll/exe 当成 MOD。
+        // 有些游戏把框架放在二级目录（如 Palworld\Pal\Binaries\Win64\BepInEx\plugins），先往下找几层
+        var bepInEx = FindNestedDir(installPath, "BepInEx", 3);
+        if (bepInEx != null)
+        {
+            var plugins = Path.Combine(bepInEx, "plugins");
+            if (Directory.Exists(plugins)) return plugins;
+        }
+
+        // UE 系游戏的 pak 模组统一放在 Content\Paks\~mods
+        var paks = FindNestedDir(installPath, "Paks", 4);
+        if (paks != null)
+        {
+            var ueMods = Path.Combine(paks, "~mods");
+            if (Directory.Exists(ueMods)) return ueMods;
+        }
+
         foreach (var folder in new[] { Path.Combine("BepInEx", "plugins"), "Mods", "mods" })
         {
             var path = Path.Combine(installPath, folder);
@@ -334,6 +377,26 @@ public static class InstalledGameScanner
         }
 
         return Path.Combine(installPath, "Mods");
+    }
+
+    /// <summary>在安装目录的前几层里找指定名字的子目录，避免对大游戏做全盘递归。</summary>
+    private static string? FindNestedDir(string root, string name, int maxDepth)
+    {
+        if (maxDepth <= 0) return null;
+        try
+        {
+            foreach (var dir in Directory.EnumerateDirectories(root))
+            {
+                if (Path.GetFileName(dir).Equals(name, StringComparison.OrdinalIgnoreCase)) return dir;
+                var nested = FindNestedDir(dir, name, maxDepth - 1);
+                if (nested != null) return nested;
+            }
+        }
+        catch
+        {
+            // 权限不足或路径过长时跳过这一层
+        }
+        return null;
     }
 
     public static string ZoneFor(string name)

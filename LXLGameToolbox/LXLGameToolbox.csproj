@@ -8,10 +8,10 @@
     <UseWPF>true</UseWPF>
     <AssemblyName>LXLGameToolbox</AssemblyName>
     <RootNamespace>LXLGameToolbox</RootNamespace>
-    <Version>2.0.0</Version>
-    <AssemblyVersion>2.0.0.0</AssemblyVersion>
-    <FileVersion>2.0.0.0</FileVersion>
-    <InformationalVersion>2.0.0</InformationalVersion>
+    <Version>2.0.1</Version>
+    <AssemblyVersion>2.0.1.0</AssemblyVersion>
+    <FileVersion>2.0.1.0</FileVersion>
+    <InformationalVersion>2.0.1</InformationalVersion>
     <!-- 文件属性里的程序信息：内容完整可减少杀软与 SmartScreen 对“未知程序”的误判 -->
     <Company>LX Games</Company>
     <Product>LXL 游戏工具箱</Product>

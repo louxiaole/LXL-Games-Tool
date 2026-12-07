@@ -36,7 +36,12 @@ public static class FrameworkDownloader
         if (!CanDownload(framework)) return null;
 
         if (framework.DirectUrl.Length > 0)
-            return new FrameworkFile(framework.DirectUrl, FileNameFrom(framework.DirectUrl, framework.Name));
+        {
+            var name = framework.DirectFileName.Length > 0
+                ? framework.DirectFileName
+                : FileNameFrom(framework.DirectUrl, framework.Name);
+            return new FrameworkFile(framework.DirectUrl, name);
+        }
 
         if (framework.GitHubRepo.Length > 0)
             return await ResolveGitHubAsync(framework, token);

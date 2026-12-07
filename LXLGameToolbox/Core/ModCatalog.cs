@@ -108,7 +108,8 @@ public static class ModCatalog
         ["palworld"] = BuildPalworld(),
         ["valheim"] = BuildValheim(),
         ["lethalcompany"] = BuildLethalCompany(),
-        ["monsterhunter"] = BuildMonsterHunter()
+        ["monsterhunter"] = BuildMonsterHunter(),
+        ["scum"] = BuildScum()
     };
 
     public static IReadOnlyList<CatalogMod> For(string gameId) =>
@@ -1193,6 +1194,50 @@ public static class ModCatalog
             Description = "Nexus 模组合集入口，按热门排序挑选武器、外观与任务模组。",
             Tags = new[] { "综合", "外观" }, Source = "Nexus Mods",
             Url = "https://www.nexusmods.com/monsterhunterworld/mods/"
+        }
+    };
+
+    // ---------- SCUM 人渣 ----------
+
+    private static CatalogMod ScumWorkshop(string name, string en, string description,
+        string[] tags, string term) => new()
+    {
+        GameId = "scum", Name = name, EnglishName = en, Description = description,
+        Tags = tags, Source = "Steam 创意工坊", Url = WorkshopPage(513710, term)
+    };
+
+    private static IReadOnlyList<CatalogMod> BuildScum() => new List<CatalogMod>
+    {
+        ScumWorkshop("载具与船只模组", "SCUM Vehicle Mods",
+            "额外车辆、船只与载具性能调整，服务器装好后所有玩家进服即可用。",
+            new[] { "载具" }, "vehicle"),
+        ScumWorkshop("武器与装备模组", "SCUM Weapon Mods",
+            "新增枪械、近战武器与配件，注意服务器与客户端版本要一致。",
+            new[] { "武器" }, "weapon"),
+        ScumWorkshop("地图与自定义区域", "SCUM Map Mods",
+            "新地堡、据点、事件区域与地图玩法扩展，适合做长期服。",
+            new[] { "地图" }, "map"),
+        ScumWorkshop("物资与掉落调整", "SCUM Loot Mods",
+            "调整物资刷新、掉落概率与商人库存，用来控制服务器经济节奏。",
+            new[] { "玩法", "平衡" }, "loot"),
+        ScumWorkshop("生物与难度调整", "SCUM Puppet Difficulty",
+            "调节丧尸数量、血量、伤害与刷新频率，改硬核或养老都靠它。",
+            new[] { "玩法", "平衡" }, "puppet"),
+        ScumWorkshop("服务器管理工具", "SCUM Server Tools",
+            "管理员指令、玩家管理与日志类模组，开服必备。",
+            new[] { "工具" }, "server"),
+        ScumWorkshop("界面与便利模组", "SCUM UI and QoL",
+            "小地图、物品提示、快捷操作等改善体验的模组。",
+            new[] { "界面", "便利" }, "ui"),
+        ScumWorkshop("玩法模式扩展", "SCUM Gameplay Mods",
+            "技能、建造、贸易与自定义规则类模组，按服务器玩法挑选。",
+            new[] { "玩法" }, "gamemode"),
+        new CatalogMod
+        {
+            GameId = "scum", Name = "CurseForge 模组页", EnglishName = "SCUM CurseForge",
+            Description = "CurseForge 的 SCUM 专区，模组按分类整理，适合按用途慢慢翻。",
+            Tags = new[] { "综合" }, Source = "CurseForge",
+            Url = "https://www.curseforge.com/scum"
         }
     };
 }

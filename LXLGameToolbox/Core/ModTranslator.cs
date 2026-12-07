@@ -209,38 +209,64 @@ public static class ModTranslator
         ["Richer Textures"] = "高清材质增强"
     };
 
-    /// <summary>文本里没有中文、且含有可翻译文字（拉丁 / 西里尔 / 假名 / 谚文 / 希腊字母）时需要翻译。</summary>
-    public static bool NeedsTranslation(string? text) => DetectSourceLanguage(text).Length > 0;
+    /// <summary>
+    /// 文本是否需要翻译：只要外文明显多于中文就翻（含中英混排的说明），
+    /// 纯中文、纯数字符号、空文本都不翻。
+    /// </summary>
+    public static bool NeedsTranslation(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return false;
+
+        var (chinese, other) = CountScripts(text);
+        if (other == 0) return false;
+        // 中文占比超过五分之一时认为本身就是中文说明，避免把中文标题再翻一遍
+        return chinese * 5 < other;
+    }
 
     /// <summary>
-    /// 粗判源语言：返回引擎通用的语言代码（en/ja/ko/ru/el），空串表示无需翻译（含中文或没有文字）。
+    /// 粗判源语言：返回引擎通用的语言代码（en/ja/ko/ru/el），空串表示无需翻译（中文为主或没有文字）。
+    /// 中英混排时按外文部分判断，不再因为出现一个汉字就整段跳过。
     /// </summary>
     public static string DetectSourceLanguage(string? text)
     {
         if (string.IsNullOrWhiteSpace(text)) return "";
 
-        var hasChinese = false;
-        var latin = false;
-        var cyrillic = false;
-        var kana = false;
-        var hangul = false;
-        var greek = false;
+        var (chinese, latin, cyrillic, kana, hangul, greek) = CountScriptDetail(text);
+        var other = latin + cyrillic + kana + hangul + greek;
+        if (other == 0) return "";
+        if (chinese >= other) return "";
+
+        var rest = Math.Max(latin, Math.Max(cyrillic, greek));
+        if (kana >= rest) return "ja";
+        if (hangul >= Math.Max(latin, Math.Max(cyrillic, greek))) return "ko";
+        if (cyrillic >= Math.Max(latin, greek)) return "ru";
+        if (greek >= latin) return "el";
+        return "en";
+    }
+
+    /// <summary>统计中文与外文字符数（只算文字，标点数字不计）。</summary>
+    private static (int Chinese, int Other) CountScripts(string text)
+    {
+        var (chinese, latin, cyrillic, kana, hangul, greek) = CountScriptDetail(text);
+        return (chinese, latin + cyrillic + kana + hangul + greek);
+    }
+
+    private static (int Chinese, int Latin, int Cyrillic, int Kana, int Hangul, int Greek)
+        CountScriptDetail(string text)
+    {
+        int chinese = 0, latin = 0, cyrillic = 0, kana = 0, hangul = 0, greek = 0;
         foreach (var ch in text)
         {
-            if (IsChinese(ch)) hasChinese = true;
-            else if (ch < 0x80 && char.IsLetter(ch)) latin = true;
-            else if (ch >= 0x0400 && ch <= 0x04FF) cyrillic = true;
-            else if (ch >= 0x3040 && ch <= 0x30FF) kana = true;
-            else if (ch >= 0xAC00 && ch <= 0xD7AF) hangul = true;
-            else if (ch >= 0x0370 && ch <= 0x03FF) greek = true;
+            if (IsChinese(ch)) chinese++;
+            else if (ch < 0x80) { if (char.IsLetter(ch)) latin++; }
+            else if (ch >= 0x00C0 && ch <= 0x024F) latin++;      // 带音标的拉丁字母
+            else if (ch >= 0x0400 && ch <= 0x04FF) cyrillic++;
+            else if (ch >= 0x3040 && ch <= 0x30FF) kana++;
+            else if (ch >= 0xAC00 && ch <= 0xD7AF) hangul++;
+            else if (ch >= 0x0370 && ch <= 0x03FF) greek++;
         }
 
-        if (hasChinese) return "";
-        if (kana) return "ja";
-        if (hangul) return "ko";
-        if (cyrillic) return "ru";
-        if (greek) return "el";
-        return latin ? "en" : "";
+        return (chinese, latin, cyrillic, kana, hangul, greek);
     }
 
     /// <summary>只查内置词典与本地缓存（同步），没有结果返回空串。</summary>
@@ -320,8 +346,17 @@ public static class ModTranslator
         }
         if (pending.Count == 0) return results;
 
-        // 合并成一段多行文本一次翻译，减少请求数
-        var joined = string.Join("\n", pending.Select(i => texts[i].Trim()));
+        // 合并成一段多行文本一次翻译，减少请求数；每行先屏蔽专有名词，避免名字被音译
+        var maskedLines = new List<string>(pending.Count);
+        var slotsList = new List<List<(string Slot, string Name)>>(pending.Count);
+        foreach (var i in pending)
+        {
+            var slots = new List<(string Slot, string Name)>();
+            maskedLines.Add(MaskProperNouns(texts[i].Trim(), slots));
+            slotsList.Add(slots);
+        }
+
+        var joined = string.Join("\n", maskedLines);
         await Gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
@@ -331,7 +366,7 @@ public static class ModTranslator
             {
                 for (var n = 0; n < pending.Count; n++)
                 {
-                    var value = PostFix(lines[n]);
+                    var value = PostFix(UnmaskProperNouns(lines[n], slotsList[n]));
                     if (value.Length == 0 || !ContainsChinese(value)) continue;
                     results[pending[n]] = value;
                     lock (Sync) Cache[texts[pending[n]].Trim()] = value;
@@ -413,23 +448,26 @@ public static class ModTranslator
             var builder = new StringBuilder();
             foreach (var chunk in Chunks(source, 450))
             {
-                var slots = new List<(string Slot, string Name)>();
-                var masked = MaskProperNouns(chunk, slots);
-                var result = await TranslateWithEnginesAsync(masked, token).ConfigureAwait(false);
+                var chunkText = await TranslateChunkAsync(chunk, token).ConfigureAwait(false);
 
-                if (result.Length == 0)
+                if (chunkText.Length == 0)
                 {
-                    // 单个块所有引擎都失败：保留原文继续翻其余块，不让一句话拖垮整篇
-                    builder.AppendLine(chunk);
-                    continue;
+                    // 长块常被免费接口限流：拆成小段再试一次，尽量避免中文介绍里夹着英文原文
+                    var parts = new List<string>();
+                    foreach (var small in Chunks(chunk, 140))
+                    {
+                        var part = await TranslateChunkAsync(small, token).ConfigureAwait(false);
+                        parts.Add(part.Length > 0 ? part : small);
+                    }
+                    chunkText = string.Join("\n", parts);
                 }
 
-                builder.AppendLine(PostFix(UnmaskProperNouns(result, slots)));
+                builder.AppendLine(chunkText);
             }
 
             var translated = builder.ToString().Trim();
             // 中文占比过低说明大部分块都没翻出来，整篇回退原文
-            if (translated.Length == 0 || ChineseRatio(translated) < 0.1) return "";
+            if (translated.Length == 0 || ChineseRatio(translated) < 0.15) return "";
 
             lock (Sync) Cache[key] = translated;
             SaveCache();
@@ -501,6 +539,17 @@ public static class ModTranslator
         }
 
         if (piece.Length > 0) yield return piece.ToString().Trim();
+    }
+
+    /// <summary>翻译一个文本块：先屏蔽专有名词，翻完还原并修正常见误译；失败返回空串。</summary>
+    private static async Task<string> TranslateChunkAsync(string text, CancellationToken token)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return "";
+
+        var slots = new List<(string Slot, string Name)>();
+        var masked = MaskProperNouns(text, slots);
+        var result = await TranslateWithEnginesAsync(masked, token).ConfigureAwait(false);
+        return result.Length == 0 ? "" : PostFix(UnmaskProperNouns(result, slots));
     }
 
     private static string Hash(string text)
@@ -882,14 +931,12 @@ public static class ModTranslator
             .Replace("MODS", "MOD");
     }
 
-    /// <summary>中文字符在文本中的占比，用于判断一篇翻译是否真的翻出来了。</summary>
+    /// <summary>中文字符在「文字」中的占比，用于判断一篇翻译是否真的翻出来了（标点、链接不计）。</summary>
     private static double ChineseRatio(string text)
     {
-        if (text.Length == 0) return 0;
-        var chinese = 0;
-        foreach (var ch in text)
-            if (IsChinese(ch)) chinese++;
-        return (double)chinese / text.Length;
+        var (chinese, other) = CountScripts(text);
+        var total = chinese + other;
+        return total == 0 ? 0 : (double)chinese / total;
     }
 
     private static async Task<string> GoogleAsync(string text, CancellationToken token)

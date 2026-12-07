@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
+using System.IO.Compression;
 using System.Text.RegularExpressions;
 using System.Windows;
 using System.Windows.Automation;
@@ -9,6 +10,7 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 using LXLGameToolbox.Core;
 using LXLGameToolbox.UI;
 
@@ -518,6 +520,62 @@ public partial class MyGamesPage : UserControl
         }
         if (tags.Children.Count > 0) body.Children.Add(tags);
 
+        // 底部：来源 + 直接启动，省得先进管理页再点启动
+        var footer = new Grid { Margin = new Thickness(0, 10, 0, 0) };
+        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        footer.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        footer.Children.Add(new TextBlock
+        {
+            Text = game.Source,
+            FontSize = 11,
+            VerticalAlignment = VerticalAlignment.Center,
+            Foreground = (Brush)FindResource("TextTertiaryBrush")
+        });
+
+        var launch = new Button
+        {
+            Style = (Style)FindResource("SoftButton"),
+            Content = "启动",
+            FontSize = 12,
+            Padding = new Thickness(12, 3, 12, 3),
+            ToolTip = string.Equals(game.Source, "Steam", StringComparison.OrdinalIgnoreCase)
+                ? "通过 Steam 启动（steam://rungameid/" + game.AppId + "）"
+                : "启动游戏"
+        };
+        AutomationProperties.SetName(launch, "启动 " + name);
+        launch.Click += (_, e) =>
+        {
+            // Click 是冒泡事件，阻止它继续传到整卡上，避免同时进入管理页
+            e.Handled = true;
+            LaunchGame(game);
+        };
+
+        var launchRow = new WrapPanel { HorizontalAlignment = HorizontalAlignment.Right };
+        if (TryGetModLaunch(game, out _, out _))
+        {
+            var modLaunch = new Button
+            {
+                Style = (Style)FindResource("SoftButton"),
+                Content = "MOD 启动",
+                FontSize = 12,
+                Padding = new Thickness(10, 3, 10, 3),
+                Margin = new Thickness(0, 0, 6, 0),
+                ToolTip = "以 MOD 模式启动（关闭反作弊并加载脚本 MOD）"
+            };
+            AutomationProperties.SetName(modLaunch, "以 MOD 模式启动 " + name);
+            modLaunch.Click += (_, e) =>
+            {
+                e.Handled = true;
+                LaunchModdedGame(game);
+            };
+            launchRow.Children.Add(modLaunch);
+        }
+        launchRow.Children.Add(launch);
+
+        Grid.SetColumn(launchRow, 1);
+        footer.Children.Add(launchRow);
+        body.Children.Add(footer);
+
         stack.Children.Add(body);
         card.Content = stack;
         return card;
@@ -635,20 +693,8 @@ public partial class MyGamesPage : UserControl
         _ = LoadGameIntroAsync(game, introText);
 
         var modsPath = ModsPathFor(game);
-        GamePanel.Children.Add(CreateSectionTitle("MOD 管理设置", 22));
-        GamePanel.Children.Add(BuildModsSettings(game, modsPath));
-
-        GamePanel.Children.Add(CreateSectionTitle("已安装的 MOD", 22));
-        var list = new StackPanel();
-        _modsList = list;
-        _modsCount = new TextBlock
-        {
-            Style = (Style)FindResource("HintText"),
-            Margin = new Thickness(2, 6, 0, 0)
-        };
-        GamePanel.Children.Add(_modsCount);
-        GamePanel.Children.Add(list);
-        RefreshModsList(game, modsPath);
+        GamePanel.Children.Add(CreateSectionTitle("MOD 管理", 22));
+        GamePanel.Children.Add(BuildModManager(game, modsPath));
     }
 
     /// <summary>游戏库里显示中文名时，补取 Steam 英文商店名显示在标题下方。</summary>
@@ -775,6 +821,8 @@ public partial class MyGamesPage : UserControl
 
         var actions = new WrapPanel { Margin = new Thickness(0, 10, 0, 0) };
         actions.Children.Add(CreateAction("启动游戏", () => LaunchGame(game)));
+        if (TryGetModLaunch(game, out _, out _))
+            actions.Children.Add(CreateAction("MOD 模式启动", () => LaunchModdedGame(game)));
         actions.Children.Add(CreateAction("打开游戏目录", () => OpenFolder(game.InstallPath)));
         if (!string.IsNullOrEmpty(game.GameZoneId))
             actions.Children.Add(CreateAction("进入 MOD 专区", () => JumpToModZone(game)));
@@ -785,7 +833,281 @@ public partial class MyGamesPage : UserControl
         return card;
     }
 
-    private Border BuildModsSettings(InstalledGame game, string modsPath)
+    // ---------- MOD 管理（PCL2 风格：搜索 + 工具条 + 筛选胶囊 + 简洁列表 + 选中操作条） ----------
+
+    private TextBox? _modSearch;
+    private RadioButton? _chipAll;
+    private RadioButton? _chipEnabled;
+    private RadioButton? _chipDisabled;
+    private Border? _modActionBar;
+    private TextBlock? _modSelectionText;
+    private string _modFilter = "all";
+    private string _modsPath = "";
+    private DispatcherTimer? _modSearchTimer;
+    private readonly List<ModRowItem> _modItems = new();
+
+    /// <summary>列表里的一行 MOD：展示信息 + 勾选状态。</summary>
+    private sealed class ModRowItem
+    {
+        public required string Path { get; init; }
+        public required string DisplayPath { get; init; }
+        public required ModEntryInfo Info { get; init; }
+        public required string Name { get; init; }
+        public required string SearchText { get; init; }
+        public bool Disabled { get; init; }
+        public bool Selected { get; set; }
+        public CheckBox? Check { get; set; }
+        public FrameworkElement? Container { get; set; }
+    }
+
+    private FrameworkElement BuildModManager(InstalledGame game, string modsPath)
+    {
+        _modsPath = modsPath;
+        _modItems.Clear();
+        _modFilter = "all";
+
+        var host = new StackPanel { Margin = new Thickness(0, 10, 0, 0) };
+        host.Children.Add(BuildModGuide(game, modsPath));
+        host.Children.Add(BuildModToolbar(game, modsPath));
+        host.Children.Add(BuildModActionBar(game));
+        host.Children.Add(BuildModListHost(game, modsPath));
+
+        RefreshModsList(game, modsPath);
+        return host;
+    }
+
+    /// <summary>目录信息 + 这款游戏的 MOD 安装教程。</summary>
+    private FrameworkElement BuildModGuide(InstalledGame game, string modsPath)
+    {
+        var card = new Border
+        {
+            Style = (Style)FindResource("FlatCard"),
+            Padding = new Thickness(16),
+            Margin = new Thickness(0)
+        };
+
+        var stack = new StackPanel();
+        var exists = Directory.Exists(modsPath);
+
+        var head = new Grid();
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var title = new StackPanel();
+        title.Children.Add(new TextBlock { Text = "MOD 安装教程", Style = (Style)FindResource("CardTitleText") });
+        title.Children.Add(new TextBlock
+        {
+            Text = "当前目录：" + modsPath,
+            Style = (Style)FindResource("HintText"),
+            TextWrapping = TextWrapping.Wrap,
+            Margin = new Thickness(0, 4, 0, 0)
+        });
+        head.Children.Add(title);
+
+        var actions = new WrapPanel
+        {
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Top
+        };
+        Grid.SetColumn(actions, 1);
+        actions.Children.Add(CreateAction("更改目录", () => ChooseModsDir(game)));
+        actions.Children.Add(CreateAction(exists ? "打开文件夹" : "创建目录", () =>
+        {
+            if (!Directory.Exists(modsPath))
+            {
+                try
+                {
+                    Directory.CreateDirectory(modsPath);
+                    ShowGame(game);
+                    AppState.SetStatus("已创建 MOD 目录：" + modsPath);
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show("创建目录失败：" + ex.Message, "MOD 管理",
+                        MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+                return;
+            }
+            OpenFolder(modsPath);
+        }));
+        head.Children.Add(actions);
+        stack.Children.Add(head);
+
+        stack.Children.Add(new TextBlock
+        {
+            Text = exists
+                ? "把 MOD 放进这个目录，下面列表会自动刷新；也可以点「从文件安装」直接导入。"
+                : "这个目录还不存在，点右上角「创建目录」或「更改目录」设置一个位置。",
+            Style = (Style)FindResource("HintText"),
+            Margin = new Thickness(0, 6, 0, 0),
+            TextWrapping = TextWrapping.Wrap
+        });
+
+        stack.Children.Add(new Border
+        {
+            Background = (Brush)FindResource("AccentLighterBrush"),
+            CornerRadius = new CornerRadius(8),
+            Padding = new Thickness(12, 10, 12, 10),
+            Margin = new Thickness(0, 10, 0, 0),
+            Child = new TextBlock
+            {
+                Text = ModGuideFor(game),
+                Style = (Style)FindResource("CaptionText"),
+                TextWrapping = TextWrapping.Wrap,
+                LineHeight = 21
+            }
+        });
+
+        var frameworks = string.IsNullOrEmpty(game.GameZoneId)
+            ? Array.Empty<ModFramework>()
+            : ModRegistry.FrameworksFor(game.GameZoneId);
+        if (frameworks.Count > 0) stack.Children.Add(BuildFrameworkPanel(game, frameworks));
+
+        card.Child = stack;
+        return card;
+    }
+
+    /// <summary>前置框架：已装显示状态，没装可直接在这里下载并安装到游戏目录。</summary>
+    private FrameworkElement BuildFrameworkPanel(InstalledGame game, IReadOnlyList<ModFramework> frameworks)
+    {
+        var host = new StackPanel { Margin = new Thickness(0, 12, 0, 0) };
+        host.Children.Add(new TextBlock
+        {
+            Text = "前置框架",
+            FontSize = 12,
+            FontWeight = FontWeights.SemiBold,
+            Foreground = (Brush)FindResource("TextSecondaryBrush"),
+            Margin = new Thickness(0, 0, 0, 6)
+        });
+
+        foreach (var framework in frameworks)
+        {
+            var installed = FrameworkDownloader.IsInstalled(framework, game.InstallPath);
+
+            var row = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+            var info = new StackPanel();
+            var title = new WrapPanel();
+            title.Children.Add(new TextBlock
+            {
+                Text = framework.Name,
+                FontSize = 13,
+                FontWeight = FontWeights.SemiBold,
+                VerticalAlignment = VerticalAlignment.Center
+            });
+            var state = framework.DetectPath.Length > 0 ? (installed ? "已安装" : "未安装") : "";
+            if (state.Length > 0)
+            {
+                var badge = CreateBadge(state);
+                badge.Margin = new Thickness(8, 0, 0, 0);
+                title.Children.Add(badge);
+            }
+            info.Children.Add(title);
+            info.Children.Add(new TextBlock
+            {
+                Text = framework.Note,
+                Style = (Style)FindResource("HintText"),
+                TextWrapping = TextWrapping.Wrap,
+                Margin = new Thickness(0, 3, 0, 0)
+            });
+            row.Children.Add(info);
+
+            var actions = new WrapPanel
+            {
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Right
+            };
+            Grid.SetColumn(actions, 1);
+
+            var status = new TextBlock
+            {
+                Style = (Style)FindResource("HintText"),
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(8, 0, 8, 8)
+            };
+
+            if (framework.AutoInstall && FrameworkDownloader.CanDownload(framework))
+            {
+                var installButton = CreateAction(installed ? "重新安装" : "一键安装", () => { });
+                installButton.Click += async (_, _) =>
+                {
+                    installButton.IsEnabled = false;
+                    status.Text = "正在下载安装 ...";
+                    try
+                    {
+                        var result = await FrameworkDownloader.DownloadAndInstallAsync(
+                            framework, game.GameZoneId ?? "");
+                        status.Text = result.InstallerStarted
+                            ? "已启动官方安装程序"
+                            : $"已安装 {result.FileCount} 个文件";
+                        AppState.SetStatus($"{framework.Name} 已安装到 {result.TargetDir}");
+                        ShowGame(game);
+                    }
+                    catch (Exception ex)
+                    {
+                        status.Text = "安装失败";
+                        MessageBox.Show("安装前置失败：" + ex.Message, "前置框架",
+                            MessageBoxButton.OK, MessageBoxImage.Warning);
+                    }
+                    finally
+                    {
+                        installButton.IsEnabled = true;
+                    }
+                };
+                actions.Children.Add(installButton);
+            }
+
+            actions.Children.Add(CreateAction("官网", () =>
+            {
+                try
+                {
+                    Process.Start(new ProcessStartInfo(framework.Url) { UseShellExecute = true });
+                }
+                catch (Exception ex)
+                {
+                    MessageBox.Show("打开链接失败：" + ex.Message, "前置框架",
+                        MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+            }));
+            actions.Children.Add(status);
+            row.Children.Add(actions);
+            host.Children.Add(row);
+        }
+
+        return host;
+    }
+
+    /// <summary>各游戏的安装步骤：按 MOD 加载方式区分，没有单独收录的走通用说明。</summary>
+    private static string ModGuideFor(InstalledGame game)
+    {
+        var zone = string.IsNullOrEmpty(game.GameZoneId) ? null : ModRegistry.FindGame(game.GameZoneId);
+        var guide = (game.GameZoneId ?? "").ToLowerInvariant() switch
+        {
+            "stardew" => "1. 下载的 MOD 一般是压缩包，解压后得到一个「模组名」文件夹，里面要有 manifest.json。\n2. 把整个「模组名」文件夹放进上面的 Mods 目录，不要把 manifest.json 单独丢进去。\n3. 用 SMAPI 启动游戏，Steam 里的原版启动项不会加载 MOD。\n4. 需要前置的（Content Patcher、SpaceCore 等）先装前置。",
+            "minecraft" => "1. 每个 MOD 是一个 .jar 文件，直接放进上面的 mods 目录。\n2. Forge / Fabric / NeoForge 的版本必须与游戏版本一致，客户端与服务端的 MOD 也要一致。\n3. 多数 MOD 依赖前置库（Fabric API、Architectury 等），先装前置。\n4. 整合包请用启动器导入，不要手动拆开。",
+            "skyrim" => "1. 建议用 MO2 或 Vortex 管理，把压缩包拖进管理器安装，不要手动覆盖 Data 目录。\n2. 先装 SKSE64 与 Address Library，再装依赖它们的 MOD。\n3. 用 MO2 启动游戏，SKSE 脚本才会生效。\n4. 装完用 FNIS / Nemesis 更新动画，避免人物摆大字。",
+            "fallout4" => "1. 用 MO2 / Vortex 安装，先装 F4SE 与 Address Library。\n2. 依赖 F4SE 的 MOD 必须用 f4se_loader.exe 启动游戏。\n3. 装完用 LOOT 排序，减少冲突。",
+            "bg3" => "1. 用 BG3 Mod Manager 导入 zip，再在游戏内「MOD 管理器」里启用。\n2. 依赖脚本扩展的 MOD 要先装 BG3SE / Native Mod Loader。\n3. 联机时所有人的 MOD 列表要一致。",
+            "cyberpunk" => "1. 按作者说明解压到游戏根目录，常见位置是 archive/pc/mod、r6/scripts、bin/x64/plugins。\n2. 先装 RED4ext、Cyber Engine Tweaks 等前置。\n3. 游戏更新后，前置通常要一起升级。",
+            "sims4" => "1. 解压后直接放进 Mods 目录，脚本模组（.ts4script）不要放太深的子文件夹。\n2. 在「游戏选项 → 其他」里勾选「启用自定义内容与模组」和「允许脚本模组」。\n3. 装完重启游戏，进入时游戏会列出已加载的模组。",
+            "valheim" or "palworld" or "lethalcompany" or "enshrouded" =>
+                "1. 先装 BepInExPack 框架，再装 MOD。\n2. MOD 文件放进 BepInEx/plugins 目录。\n3. 联机时服务器与客户端的 MOD 版本要一致。",
+            "terraria" => "1. MOD 通过 tModLoader 加载：用 tModLoader 启动后在内置浏览器订阅，或把 .tmod 放进 Mods 目录。\n2. 联机双方需要相同的 MOD 与版本。",
+            "rimworld" => "1. 每个 MOD 是一个文件夹，里面要有 About/About.xml，整个文件夹放进 Mods 目录。\n2. 在游戏内「模组」列表里启用并调整顺序，前置 MOD 放到后面加载。\n3. 大幅改动模组后通常需要新开存档。",
+            "factorio" => "1. MOD 的 zip 直接放进 mods 目录，不要解压。\n2. 有前置依赖的 MOD 要一起放进同一个目录。\n3. 存档与服务器要使用相同版本的 MOD。",
+            "gta5" => "1. 单机模组先装 Script Hook V 与 OpenIV，再按说明放脚本与资源。\n2. 只用于故事模式，线上模式不要使用任何模组。",
+            "scum" => "1. 脚本类 MOD 要先装 UE4SS（上方「前置框架」一键安装），会解压到 SCUM\\Binaries\\Win64。\n2. MOD 解压出的「模组名」文件夹放进 SCUM\\Binaries\\Win64\\ue4ss\\Mods，这里会列出来并可启停。\n3. 玩 MOD 请点「MOD 模式启动」（等价于 SCUM.exe -nobattleye -fileopenlog）；Steam 正常启动带 BattlEye，脚本 MOD 不生效。\n4. MOD 模式关闭了反作弊，建议只用于单人 / 自建服务器；服务器端模组版本要与客户端一致。",
+            _ => "1. 下载的 MOD 一般是压缩包，先解压。\n2. 按作者说明把文件放进上面的 MOD 目录：多数游戏是「模组名」文件夹，少数是单个 dll / pak 文件。\n3. 需要前置框架的（SKSE、SMAPI、BepInEx、tModLoader 等）先装前置。\n4. 装完重启游戏；联机时服务器与客户端的 MOD 版本要一致。"
+        };
+
+        if (zone != null && !string.IsNullOrWhiteSpace(zone.Tip)) guide += "\n\n注意：" + zone.Tip;
+        return guide;
+    }
+
+    /// <summary>搜索、常用操作与筛选胶囊。</summary>
+    private FrameworkElement BuildModToolbar(InstalledGame game, string modsPath)
     {
         var card = new Border
         {
@@ -796,61 +1118,154 @@ public partial class MyGamesPage : UserControl
 
         var stack = new StackPanel();
 
-        var row = new Grid();
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-        var info = new StackPanel();
-        info.Children.Add(new TextBlock { Text = "MOD 目录", Style = (Style)FindResource("CaptionText") });
-        info.Children.Add(new TextBlock
+        var searchBox = new StackPanel { HorizontalAlignment = HorizontalAlignment.Left };
+        searchBox.Children.Add(new TextBlock
         {
-            Text = modsPath,
-            FontSize = 13,
-            TextWrapping = TextWrapping.Wrap,
-            Margin = new Thickness(0, 4, 0, 0),
-            Foreground = (Brush)FindResource("TextSecondaryBrush")
-        });
-        var exists = Directory.Exists(modsPath);
-        info.Children.Add(new TextBlock
-        {
-            Text = exists ? "目录已存在，安装 MOD 时会默认放到这里。" : "目录还不存在，点「更改目录」或「创建目录」设置。",
+            Text = "搜索",
             Style = (Style)FindResource("HintText"),
-            Margin = new Thickness(0, 5, 0, 0)
+            Margin = new Thickness(0, 0, 0, 4)
         });
-
-        var actions = new WrapPanel { VerticalAlignment = VerticalAlignment.Center };
-        Grid.SetColumn(actions, 1);
-        actions.Children.Add(CreateAction("更改目录", () => ChooseModsDir(game)));
-        if (exists)
+        _modSearch = new TextBox
         {
-            actions.Children.Add(CreateAction("打开 MOD 目录", () => OpenFolder(modsPath)));
-        }
-        else
+            Style = (Style)FindResource("PclTextBox"),
+            Width = 300,
+            ToolTip = "搜索 MOD 名称、作者、描述或标签"
+        };
+        // 输入时短暂延迟再过滤，避免每敲一个字就重建整列
+        _modSearch.TextChanged += (_, _) =>
         {
-            actions.Children.Add(CreateAction("创建目录", () =>
+            if (_modSearchTimer == null)
             {
-                try
+                _modSearchTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(220) };
+                _modSearchTimer.Tick += (_, _) =>
                 {
-                    Directory.CreateDirectory(modsPath);
-                    ShowGame(game);
-                    AppState.SetStatus("已创建 MOD 目录：" + modsPath);
-                }
-                catch (Exception ex)
-                {
-                    MessageBox.Show("创建目录失败：" + ex.Message, "MOD 管理", MessageBoxButton.OK, MessageBoxImage.Warning);
-                }
-            }));
-        }
-        actions.Children.Add(CreateAction("刷新列表", () => RefreshModsList(game, ModsPathFor(game))));
+                    _modSearchTimer!.Stop();
+                    ApplyModFilter();
+                };
+            }
+            _modSearchTimer.Stop();
+            _modSearchTimer.Start();
+        };
+        searchBox.Children.Add(_modSearch);
+        stack.Children.Add(searchBox);
 
-        // 直接跳到工具箱里这款游戏的 MOD 下载板块；还没有专区的游戏跳到 MOD 专区首页
-        var hasZone = !string.IsNullOrEmpty(game.GameZoneId) && ModRegistry.FindGame(game.GameZoneId) != null;
-        actions.Children.Add(CreateAction(hasZone ? "去 MOD 专区下载" : "打开 MOD 专区",
-            () => JumpToModZone(game)));
+        var buttons = new WrapPanel { Margin = new Thickness(0, 12, 0, 0) };
+        buttons.Children.Add(CreateAction("打开文件夹", () =>
+        {
+            if (Directory.Exists(modsPath)) OpenFolder(modsPath);
+            else MessageBox.Show("MOD 目录还不存在，先创建目录。", "MOD 管理",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+        }));
+        buttons.Children.Add(CreateAction("从文件安装", () => ImportMods(game)));
+        buttons.Children.Add(CreateAction("选中项导出", () => ExportMods(game)));
+        buttons.Children.Add(CreateAction("全选", () => SelectAllMods(true)));
+        buttons.Children.Add(CreateAction("刷新", () => RefreshModsList(game, modsPath)));
+        buttons.Children.Add(CreateAction("下载新 MOD", () => JumpToModZone(game)));
+        if (TryGetModLaunch(game, out _, out _))
+            buttons.Children.Add(CreateAction("MOD 模式启动", () => LaunchModdedGame(game)));
+        stack.Children.Add(buttons);
 
-        row.Children.Add(info);
-        row.Children.Add(actions);
-        stack.Children.Add(row);
+        var chips = new WrapPanel { Margin = new Thickness(0, 6, 0, 0) };
+        var group = "mod-filter-" + Guid.NewGuid().ToString("N");
+        _chipAll = CreateModChip("全部", "all", group, true);
+        _chipEnabled = CreateModChip("已启用", "enabled", group, false);
+        _chipDisabled = CreateModChip("已禁用", "disabled", group, false);
+        chips.Children.Add(_chipAll);
+        chips.Children.Add(_chipEnabled);
+        chips.Children.Add(_chipDisabled);
+        stack.Children.Add(chips);
+
+        card.Child = stack;
+        return card;
+    }
+
+    private RadioButton CreateModChip(string text, string filter, string group, bool isChecked)
+    {
+        var chip = new RadioButton
+        {
+            Style = (Style)FindResource("FilterChip"),
+            Content = text,
+            GroupName = group,
+            IsChecked = isChecked,
+            Margin = new Thickness(0, 0, 8, 4)
+        };
+        AutomationProperties.SetName(chip, "筛选" + text);
+        chip.Checked += (_, _) =>
+        {
+            _modFilter = filter;
+            ApplyModFilter();
+        };
+        return chip;
+    }
+
+    /// <summary>勾选后才出现的批量操作条，和 PCL2 一样在列表上方。</summary>
+    private FrameworkElement BuildModActionBar(InstalledGame game)
+    {
+        var bar = new Border
+        {
+            Background = (Brush)FindResource("AccentLighterBrush"),
+            BorderBrush = (Brush)FindResource("AccentBrush"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(10),
+            Padding = new Thickness(14, 8, 14, 2),
+            Margin = new Thickness(0, 10, 0, 0),
+            Visibility = Visibility.Collapsed
+        };
+
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        _modSelectionText = new TextBlock
+        {
+            Text = "已选择 0 个 MOD",
+            FontSize = 13,
+            FontWeight = FontWeights.SemiBold,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        grid.Children.Add(_modSelectionText);
+
+        var actions = new WrapPanel
+        {
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center
+        };
+        actions.Children.Add(CreateAction("启用", () => SetSelectedModsEnabled(game, true)));
+        actions.Children.Add(CreateAction("禁用", () => SetSelectedModsEnabled(game, false)));
+        actions.Children.Add(CreateAction("导出", () => ExportMods(game)));
+        actions.Children.Add(CreateAction("删除", () => DeleteSelectedMods(game)));
+        actions.Children.Add(CreateAction("取消选择", () => SelectAllMods(false)));
+        Grid.SetColumn(actions, 1);
+        grid.Children.Add(actions);
+
+        bar.Child = grid;
+        _modActionBar = bar;
+        return bar;
+    }
+
+    private FrameworkElement BuildModListHost(InstalledGame game, string modsPath)
+    {
+        var card = new Border
+        {
+            Background = (Brush)FindResource("OpaqueBackgroundBrush"),
+            BorderBrush = (Brush)FindResource("BorderBrush"),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(10),
+            Margin = new Thickness(0, 10, 0, 0)
+        };
+
+        var stack = new StackPanel();
+        _modsCount = new TextBlock
+        {
+            Style = (Style)FindResource("HintText"),
+            Margin = new Thickness(4, 2, 4, 6),
+            TextWrapping = TextWrapping.Wrap
+        };
+        stack.Children.Add(_modsCount);
+
+        _modsList = new StackPanel();
+        stack.Children.Add(_modsList);
 
         card.Child = stack;
         return card;
@@ -858,12 +1273,17 @@ public partial class MyGamesPage : UserControl
 
     private void RefreshModsList(InstalledGame game, string modsPath)
     {
+        _modsPath = modsPath;
+        _modItems.Clear();
         if (_modsList == null) return;
         _modsList.Children.Clear();
 
         if (!Directory.Exists(modsPath))
         {
-            if (_modsCount != null) _modsCount.Text = "MOD 目录不存在。";
+            if (_modsCount != null)
+                _modsCount.Text = "MOD 目录还不存在，点上方「创建目录」后即可安装或导入 MOD。";
+            UpdateModChips();
+            UpdateSelectionBar();
             return;
         }
 
@@ -871,167 +1291,502 @@ public partial class MyGamesPage : UserControl
         try
         {
             entries = Directory.EnumerateFileSystemEntries(modsPath)
+                // mods.txt / mods.json 这类是加载器的配置文件，不是 MOD
+                .Where(path => !ModInfoReader.IsLoaderConfig(path))
                 .OrderBy(path => Path.GetFileName(path), StringComparer.CurrentCultureIgnoreCase)
-                .Take(150)
+                .Take(300)
                 .ToList();
         }
         catch (Exception ex)
         {
             Logger.Info("读取 MOD 目录失败：" + ex.Message);
             if (_modsCount != null) _modsCount.Text = "读取 MOD 目录失败：" + ex.Message;
+            UpdateModChips();
+            UpdateSelectionBar();
             return;
         }
 
-        if (_modsCount != null)
+        foreach (var entry in entries)
         {
-            var disabled = entries.Count(IsDisabledPath);
-            _modsCount.Text = entries.Count == 0
-                ? "这个目录里还没有 MOD，下载时点「直接安装」会自动装到这里。"
-                : $"共 {entries.Count} 项" + (disabled > 0 ? $"（{disabled} 项已禁用）" : "") +
-                  " · 点卡片展开详情、检查版本，也可以单独启用 / 禁用 / 删除。";
+            // mods.txt、ue4ss.dll 这类是加载器的配置文件，不是 MOD
+            if (ModInfoReader.IsLoaderConfig(entry)) continue;
+
+            var disabled = IsDisabledPath(entry);
+            var displayPath = disabled ? entry[..^DisabledSuffix.Length] : entry;
+            var info = ModInfoReader.Read(entry);
+            var name = info.Name.EndsWith(DisabledSuffix, StringComparison.OrdinalIgnoreCase)
+                ? info.Name[..^DisabledSuffix.Length]
+                : info.Name;
+            if (name.Length == 0) name = Path.GetFileName(displayPath);
+
+            _modItems.Add(new ModRowItem
+            {
+                Path = entry,
+                DisplayPath = displayPath,
+                Info = info,
+                Name = name,
+                SearchText = string.Join(" ", name, info.Version, info.Author, info.Description,
+                    info.Kind, Path.GetFileName(displayPath)),
+                Disabled = disabled
+            });
         }
 
-        if (entries.Count == 0) return;
+        ApplyModFilter();
+        UpdateSelectionBar();
+    }
 
-        foreach (var entry in entries)
-            _modsList.Children.Add(CreateModCard(game, entry));
+    /// <summary>按搜索词与筛选胶囊重建列表，行对象复用选中状态。</summary>
+    private void ApplyModFilter()
+    {
+        if (_modsList == null) return;
+        _modsList.Children.Clear();
+
+        var keyword = (_modSearch?.Text ?? "").Trim();
+        var visible = _modItems.Where(item => MatchesModFilter(item, keyword)).ToList();
+
+        foreach (var item in visible)
+        {
+            item.Container = CreateModRow(item);
+            _modsList.Children.Add(item.Container);
+        }
+
+        if (_modItems.Count == 0)
+            _modsList.Children.Add(EmptyModHint("这个目录里还没有 MOD。把 MOD 放进目录，或点上方「从文件安装」导入。"));
+        else if (visible.Count == 0)
+            _modsList.Children.Add(EmptyModHint("没有匹配的 MOD，换个关键词或切换筛选条件试试。"));
+
+        if (_modsCount != null)
+        {
+            var disabled = _modItems.Count(item => item.Disabled);
+            _modsCount.Text = _modItems.Count == 0
+                ? "MOD 目录：" + _modsPath
+                : $"共 {_modItems.Count} 个 MOD" + (disabled > 0 ? $"（{disabled} 个已禁用）" : "") +
+                  " · 点左侧方框多选后，可批量启用、禁用、导出或删除。";
+        }
+
+        UpdateModChips();
+    }
+
+    private bool MatchesModFilter(ModRowItem item, string keyword)
+    {
+        if (_modFilter == "enabled" && item.Disabled) return false;
+        if (_modFilter == "disabled" && !item.Disabled) return false;
+        if (keyword.Length == 0) return true;
+        return item.SearchText.Contains(keyword, StringComparison.CurrentCultureIgnoreCase);
+    }
+
+    private void UpdateModChips()
+    {
+        var all = _modItems.Count;
+        var enabled = _modItems.Count(item => !item.Disabled);
+        if (_chipAll != null) _chipAll.Content = $"全部 {all}";
+        if (_chipEnabled != null) _chipEnabled.Content = $"已启用 {enabled}";
+        if (_chipDisabled != null) _chipDisabled.Content = $"已禁用 {all - enabled}";
+    }
+
+    private FrameworkElement EmptyModHint(string text) => new TextBlock
+    {
+        Text = text,
+        Style = (Style)FindResource("HintText"),
+        TextWrapping = TextWrapping.Wrap,
+        Margin = new Thickness(10, 18, 10, 18)
+    };
+
+    /// <summary>PCL2 风格的紧凑行：勾选框 + 图标 + 名称 / 版本 / 类型 + 描述，点整行切换选中。</summary>
+    private FrameworkElement CreateModRow(ModRowItem item)
+    {
+        var shell = new Border
+        {
+            Background = item.Selected ? (Brush)FindResource("AccentLightBrush") : Brushes.Transparent,
+            CornerRadius = new CornerRadius(8),
+            Margin = new Thickness(0, 2, 0, 2)
+        };
+
+        var stack = new StackPanel();
+        var header = new Border
+        {
+            Background = Brushes.Transparent,
+            Padding = new Thickness(8, 7, 8, 7),
+            Cursor = Cursors.Hand
+        };
+
+        var grid = new Grid();
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        var check = new CheckBox
+        {
+            IsChecked = item.Selected,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(2, 0, 9, 0)
+        };
+        AutomationProperties.SetName(check, "选择 " + item.Name);
+        check.Click += (_, _) =>
+        {
+            item.Selected = check.IsChecked == true;
+            ApplyRowSelection(item);
+        };
+        item.Check = check;
+        grid.Children.Add(check);
+
+        var icon = new Border
+        {
+            Width = 34,
+            Height = 34,
+            CornerRadius = new CornerRadius(8),
+            Background = (Brush)FindResource("AccentLightBrush"),
+            Margin = new Thickness(0, 0, 10, 0),
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = new TextBlock
+            {
+                Text = item.Name[..1].ToUpperInvariant(),
+                FontSize = 15,
+                FontWeight = FontWeights.SemiBold,
+                Foreground = (Brush)FindResource("AccentTextBrush"),
+                HorizontalAlignment = HorizontalAlignment.Center,
+                VerticalAlignment = VerticalAlignment.Center
+            }
+        };
+        Grid.SetColumn(icon, 1);
+        grid.Children.Add(icon);
+
+        var body = new StackPanel
+        {
+            VerticalAlignment = VerticalAlignment.Center,
+            Opacity = item.Disabled ? 0.6 : 1
+        };
+
+        var titleRow = new WrapPanel();
+        titleRow.Children.Add(new TextBlock
+        {
+            Text = item.Name,
+            FontSize = 13,
+            FontWeight = FontWeights.SemiBold,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            MaxWidth = 460,
+            VerticalAlignment = VerticalAlignment.Center
+        });
+        if (item.Info.Version.Length > 0)
+        {
+            var version = CreateBadge("v" + item.Info.Version.TrimStart('v', 'V'));
+            version.Margin = new Thickness(8, 0, 0, 0);
+            titleRow.Children.Add(version);
+        }
+        if (item.Info.Kind.Length > 0)
+        {
+            var kind = CreateBadge(item.Info.Kind);
+            kind.Margin = new Thickness(6, 0, 0, 0);
+            titleRow.Children.Add(kind);
+        }
+        if (item.Disabled)
+        {
+            var off = CreateBadge("已禁用");
+            off.Margin = new Thickness(6, 0, 0, 0);
+            titleRow.Children.Add(off);
+        }
+        body.Children.Add(titleRow);
+
+        body.Children.Add(new TextBlock
+        {
+            Text = item.Info.Description.Length > 0 ? item.Info.Description : BuildModMeta(item),
+            Style = (Style)FindResource("HintText"),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            Margin = new Thickness(0, 3, 0, 0)
+        });
+
+        if (item.Info.Description.Length > 0)
+        {
+            body.Children.Add(new TextBlock
+            {
+                Text = BuildModMeta(item),
+                Style = (Style)FindResource("HintText"),
+                FontSize = 11,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                Margin = new Thickness(0, 2, 0, 0)
+            });
+        }
+
+        Grid.SetColumn(body, 2);
+        grid.Children.Add(body);
+
+        var expandButton = CreateSmallAction("详情", () => { });
+        expandButton.Margin = new Thickness(8, 0, 0, 0);
+        Grid.SetColumn(expandButton, 3);
+        grid.Children.Add(expandButton);
+
+        header.Child = grid;
+        stack.Children.Add(header);
+
+        var expansion = new StackPanel
+        {
+            Visibility = Visibility.Collapsed,
+            Margin = new Thickness(14, 6, 14, 6)
+        };
+        stack.Children.Add(expansion);
+
+        expandButton.Click += async (_, _) =>
+        {
+            var show = expansion.Visibility != Visibility.Visible;
+            expansion.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            if (show && expansion.Children.Count == 0 && _current != null)
+                await FillInstalledExpansionAsync(_current, item.Path, item.Info, expansion);
+        };
+
+        header.MouseLeftButtonUp += (_, e) =>
+        {
+            if (IsInsideButton(e.OriginalSource as DependencyObject)) return;
+            item.Selected = !item.Selected;
+            if (item.Check != null) item.Check.IsChecked = item.Selected;
+            ApplyRowSelection(item);
+        };
+
+        shell.MouseEnter += (_, _) =>
+        {
+            if (!item.Selected) shell.Background = (Brush)FindResource("HoverBrush");
+        };
+        shell.MouseLeave += (_, _) =>
+        {
+            if (!item.Selected) shell.Background = Brushes.Transparent;
+        };
+
+        shell.Child = stack;
+        return shell;
+    }
+
+    private static bool IsInsideButton(DependencyObject? source)
+    {
+        while (source != null)
+        {
+            if (source is ButtonBase) return true;
+            source = VisualTreeHelper.GetParent(source);
+        }
+        return false;
+    }
+
+    private static string BuildModMeta(ModRowItem item)
+    {
+        var meta = new List<string>();
+        if (item.Info.Author.Length > 0) meta.Add("作者 " + item.Info.Author);
+        try
+        {
+            if (Directory.Exists(item.Path)) meta.Add($"{CountFiles(item.Path)} 个文件");
+            else if (File.Exists(item.Path)) meta.Add(FormatSize(new FileInfo(item.Path).Length));
+
+            var time = Directory.Exists(item.Path)
+                ? Directory.GetLastWriteTime(item.Path)
+                : File.GetLastWriteTime(item.Path);
+            meta.Add("修改于 " + time.ToString("yyyy-MM-dd"));
+        }
+        catch
+        {
+            // 文件被占用或已删除时只显示能读到的信息
+        }
+
+        return meta.Count > 0 ? string.Join(" · ", meta) : "—";
+    }
+
+    private void ApplyRowSelection(ModRowItem item)
+    {
+        if (item.Container is Border border)
+            border.Background = item.Selected
+                ? (Brush)FindResource("AccentLightBrush")
+                : Brushes.Transparent;
+        UpdateSelectionBar();
+    }
+
+    private void SelectAllMods(bool select)
+    {
+        foreach (var item in _modItems)
+        {
+            item.Selected = select;
+            if (item.Check != null) item.Check.IsChecked = select;
+            if (item.Container is Border border)
+                border.Background = select
+                    ? (Brush)FindResource("AccentLightBrush")
+                    : Brushes.Transparent;
+        }
+        UpdateSelectionBar();
+    }
+
+    private void UpdateSelectionBar()
+    {
+        var count = _modItems.Count(item => item.Selected);
+        if (_modActionBar != null)
+            _modActionBar.Visibility = count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (_modSelectionText != null) _modSelectionText.Text = $"已选择 {count} 个 MOD";
+    }
+
+    /// <summary>批量启用 / 禁用选中的 MOD。</summary>
+    private void SetSelectedModsEnabled(InstalledGame game, bool enable)
+    {
+        var selected = _modItems.Where(item => item.Selected).ToList();
+        if (selected.Count == 0) return;
+
+        var changed = 0;
+        var failed = new List<string>();
+        foreach (var item in selected)
+        {
+            var already = enable ? !item.Disabled : item.Disabled;
+            if (already) { changed++; continue; }
+
+            try
+            {
+                MoveMod(item.Path);
+                changed++;
+            }
+            catch (Exception ex)
+            {
+                failed.Add(item.Name + "：" + ex.Message);
+            }
+        }
+
+        RefreshModsList(game, _modsPath);
+        AppState.SetStatus(enable ? $"已启用 {changed} 个 MOD" : $"已禁用 {changed} 个 MOD");
+        if (failed.Count > 0)
+            MessageBox.Show("部分 MOD 操作失败：\n" + string.Join("\n", failed.Take(6)), "MOD 管理",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+    }
+
+    /// <summary>批量删除选中的 MOD，统一移入回收站。</summary>
+    private void DeleteSelectedMods(InstalledGame game)
+    {
+        var selected = _modItems.Where(item => item.Selected).ToList();
+        if (selected.Count == 0) return;
+
+        var confirm = MessageBox.Show(
+            $"确定要删除选中的 {selected.Count} 个 MOD 吗？\n\n文件会移入回收站，之后可以在回收站里恢复。",
+            "删除 MOD", MessageBoxButton.OKCancel, MessageBoxImage.Warning);
+        if (confirm != MessageBoxResult.OK) return;
+
+        var failed = new List<string>();
+        foreach (var item in selected)
+        {
+            try { Recycle(item.Path); }
+            catch (Exception ex) { failed.Add(item.Name + "：" + ex.Message); }
+        }
+
+        RefreshModsList(game, _modsPath);
+        AppState.SetStatus($"已删除 {selected.Count - failed.Count} 个 MOD");
+        if (failed.Count > 0)
+            MessageBox.Show("部分 MOD 删除失败：\n" + string.Join("\n", failed.Take(6)), "MOD 管理",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+    }
+
+    /// <summary>从文件安装：压缩包解压到 MOD 目录，单文件直接复制。</summary>
+    private void ImportMods(InstalledGame game)
+    {
+        var dir = string.IsNullOrWhiteSpace(_modsPath) ? ModsPathFor(game) : _modsPath;
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "选择要安装的 MOD 文件（可多选）",
+            Filter = "MOD 文件|*.zip;*.dll;*.pak;*.jar;*.rmod;*.cs;*.tmod|压缩包 (*.zip)|*.zip|所有文件 (*.*)|*.*",
+            Multiselect = true
+        };
+        if (dialog.ShowDialog() != true) return;
+
+        try
+        {
+            Directory.CreateDirectory(dir);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("无法创建 MOD 目录：" + ex.Message, "导入 MOD",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+
+        var count = 0;
+        var failed = new List<string>();
+        foreach (var file in dialog.FileNames)
+        {
+            try
+            {
+                ModInstallService.Install(file, dir);
+                count++;
+            }
+            catch (Exception ex)
+            {
+                failed.Add(Path.GetFileName(file) + "：" + ex.Message);
+            }
+        }
+
+        RefreshModsList(game, dir);
+        AppState.SetStatus($"已导入 {count} 个文件到 MOD 目录");
+        MessageBox.Show(
+            $"已导入 {count} 个文件到：\n{dir}" +
+            (failed.Count > 0 ? "\n\n失败：\n" + string.Join("\n", failed.Take(6)) : ""),
+            "导入 MOD", MessageBoxButton.OK,
+            failed.Count > 0 ? MessageBoxImage.Warning : MessageBoxImage.Information);
+    }
+
+    /// <summary>把选中的 MOD（文件夹或单文件）打包成一个 zip，方便备份或分享给别人。</summary>
+    private void ExportMods(InstalledGame game)
+    {
+        var selected = _modItems.Where(item => item.Selected).ToList();
+        if (selected.Count == 0)
+        {
+            MessageBox.Show("先在列表里勾选要导出的 MOD，再点「导出」。", "导出 MOD",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        var safeName = string.Concat(DisplayName(game)
+            .Where(ch => !Path.GetInvalidFileNameChars().Contains(ch))).Trim();
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "导出选中的 MOD",
+            Filter = "ZIP 压缩包 (*.zip)|*.zip",
+            FileName = (safeName.Length > 0 ? safeName : "MOD") +
+                       "-MOD-" + DateTime.Now.ToString("yyyyMMdd") + ".zip"
+        };
+        if (dialog.ShowDialog() != true) return;
+
+        try
+        {
+            // 覆盖已有文件时先删掉，ZipArchiveMode.Create 不允许目标已存在
+            if (File.Exists(dialog.FileName)) File.Delete(dialog.FileName);
+
+            using var archive = ZipFile.Open(dialog.FileName, ZipArchiveMode.Create);
+            foreach (var item in selected)
+                AddModToArchive(archive, item.Path, Path.GetFileName(item.DisplayPath));
+
+            AppState.SetStatus($"已导出 {selected.Count} 个 MOD");
+            MessageBox.Show("已导出到：\n" + dialog.FileName, "导出 MOD",
+                MessageBoxButton.OK, MessageBoxImage.Information);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("导出失败：" + ex.Message, "导出 MOD",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    /// <summary>把文件夹或单文件写进 zip；rootName 用于去掉 .disabled 后缀，保持导出后的原始名字。</summary>
+    private static void AddModToArchive(ZipArchive archive, string path, string rootName)
+    {
+        if (rootName.Length == 0) rootName = Path.GetFileName(path);
+
+        if (Directory.Exists(path))
+        {
+            foreach (var file in Directory.EnumerateFiles(path, "*", SearchOption.AllDirectories))
+            {
+                var entryName = rootName + "/" +
+                                Path.GetRelativePath(path, file).Replace('\\', '/');
+                archive.CreateEntryFromFile(file, entryName, CompressionLevel.Optimal);
+            }
+            return;
+        }
+
+        if (File.Exists(path))
+            archive.CreateEntryFromFile(path, rootName, CompressionLevel.Optimal);
     }
 
     private const string DisabledSuffix = ".disabled";
 
     private static bool IsDisabledPath(string path) =>
         path.EndsWith(DisabledSuffix, StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>一张 MOD 卡片：名称、版本、类型、功能简介、作者与修改日期；点击卡片展开详情与版本。</summary>
-    private FrameworkElement CreateModCard(InstalledGame game, string path)
-    {
-        var isDir = Directory.Exists(path);
-        var info = ModInfoReader.Read(path);
-        var disabled = IsDisabledPath(path);
-        var displayPath = disabled ? path[..^DisabledSuffix.Length] : path;
-        var displayName = info.Name.EndsWith(DisabledSuffix, StringComparison.OrdinalIgnoreCase)
-            ? info.Name[..^DisabledSuffix.Length]
-            : info.Name;
-
-        // 外层不透明底板：卡片与展开后的说明、检查更新、历史版本都放在它里面，
-        // 避免页面透明背景让壁纸透上来，导致文字看不清
-        var shell = new Border
-        {
-            Background = (Brush)FindResource("OpaqueBackgroundBrush"),
-            BorderBrush = (Brush)FindResource("BorderBrush"),
-            BorderThickness = new Thickness(1),
-            CornerRadius = new CornerRadius(10),
-            Margin = new Thickness(0, 5, 0, 0)
-        };
-
-        var card = new Border
-        {
-            Background = Brushes.Transparent,
-            CornerRadius = new CornerRadius(10),
-            Padding = new Thickness(12, 9, 12, 9),
-            Margin = new Thickness(0),
-            Cursor = Cursors.Hand
-        };
-
-        var grid = new Grid();
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-        grid.Children.Add(new TextBlock
-        {
-            Text = isDir ? "\uE8B7" : "\uE8A5",
-            FontFamily = new FontFamily("Segoe MDL2 Assets"),
-            FontSize = 15,
-            Opacity = disabled ? 0.35 : 0.6,
-            VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(0, 3, 9, 0)
-        });
-
-        var body = new StackPanel { Opacity = disabled ? 0.6 : 1 };
-        Grid.SetColumn(body, 1);
-
-        var title = new WrapPanel();
-        title.Children.Add(new TextBlock
-        {
-            Text = displayName,
-            FontSize = 13,
-            FontWeight = FontWeights.SemiBold,
-            Foreground = (Brush)FindResource("TextPrimaryBrush"),
-            TextTrimming = TextTrimming.CharacterEllipsis,
-            VerticalAlignment = VerticalAlignment.Center
-        });
-        if (info.Version.Length > 0)
-        {
-            var version = CreateBadge("v" + info.Version.TrimStart('v', 'V'));
-            version.Margin = new Thickness(8, 0, 0, 0);
-            title.Children.Add(version);
-        }
-        var kind = CreateBadge(info.Kind);
-        kind.Margin = new Thickness(6, 0, 0, 0);
-        title.Children.Add(kind);
-        if (disabled)
-        {
-            var off = CreateBadge("已禁用");
-            off.Margin = new Thickness(6, 0, 0, 0);
-            title.Children.Add(off);
-        }
-        body.Children.Add(title);
-
-        if (info.Description.Length > 0)
-        {
-            body.Children.Add(new TextBlock
-            {
-                Text = info.Description,
-                Style = (Style)FindResource("HintText"),
-                TextWrapping = TextWrapping.Wrap,
-                MaxHeight = 34,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                Margin = new Thickness(0, 4, 0, 0)
-            });
-        }
-
-        var meta = new List<string>();
-        if (info.Author.Length > 0) meta.Add("作者 " + info.Author);
-        meta.Add(isDir ? $"{CountFiles(path)} 个文件" : FormatSize(new FileInfo(path).Length));
-        meta.Add("修改于 " + (isDir ? Directory.GetLastWriteTime(path) : File.GetLastWriteTime(path)).ToString("yyyy-MM-dd"));
-        body.Children.Add(new TextBlock
-        {
-            Text = string.Join(" · ", meta),
-            Style = (Style)FindResource("HintText"),
-            Margin = new Thickness(0, 3, 0, 0)
-        });
-        grid.Children.Add(body);
-
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Center };
-        actions.Children.Add(CreateSmallAction("打开位置", () => OpenFolder(displayPath)));
-        actions.Children.Add(CreateSmallAction(disabled ? "启用" : "禁用", () => ToggleMod(game, path)));
-        actions.Children.Add(CreateSmallAction("删除", () => DeleteMod(game, path)));
-        Grid.SetColumn(actions, 2);
-        grid.Children.Add(actions);
-
-        card.Child = grid;
-
-        // 点卡片展开：完整说明 + 检查更新 + 可下载的历史版本
-        var expansion = new StackPanel
-        {
-            Visibility = Visibility.Collapsed,
-            Margin = new Thickness(14, 8, 14, 2)
-        };
-        card.MouseLeftButtonUp += async (_, _) =>
-        {
-            var show = expansion.Visibility != Visibility.Visible;
-            expansion.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
-            if (show && expansion.Children.Count == 0)
-                await FillInstalledExpansionAsync(game, path, info, expansion);
-        };
-
-        var host = new StackPanel();
-        host.Children.Add(card);
-        host.Children.Add(expansion);
-        shell.Child = host;
-        return shell;
-    }
 
     private Button CreateSmallAction(string text, Action action)
     {
@@ -1047,60 +1802,16 @@ public partial class MyGamesPage : UserControl
         return button;
     }
 
-    /// <summary>启用 / 禁用：给文件或文件夹加 .disabled 后缀，BepInEx、SMAPI 等加载器会跳过它。</summary>
-    private void ToggleMod(InstalledGame game, string path)
+    /// <summary>启用 / 禁用：给文件或文件夹加、去 .disabled 后缀，BepInEx、SMAPI 等加载器会跳过它。</summary>
+    private static void MoveMod(string path)
     {
-        try
-        {
-            var disabled = IsDisabledPath(path);
-            var target = disabled ? path[..^DisabledSuffix.Length] : path + DisabledSuffix;
-            if (!disabled && (File.Exists(target) || Directory.Exists(target)))
-            {
-                MessageBox.Show("已经存在同名文件，无法禁用。", "MOD 管理",
-                    MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
-            if (disabled && (File.Exists(target) || Directory.Exists(target)))
-            {
-                MessageBox.Show("同名文件已存在，无法启用。", "MOD 管理",
-                    MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
+        var disabled = IsDisabledPath(path);
+        var target = disabled ? path[..^DisabledSuffix.Length] : path + DisabledSuffix;
+        if (File.Exists(target) || Directory.Exists(target))
+            throw new IOException("已存在同名文件：" + Path.GetFileName(target));
 
-            if (Directory.Exists(path)) Directory.Move(path, target);
-            else File.Move(path, target);
-
-            RefreshModsList(game, ModsPathFor(game));
-            AppState.SetStatus(disabled ? "已启用 MOD" : "已禁用 MOD");
-        }
-        catch (Exception ex)
-        {
-            MessageBox.Show("操作失败：" + ex.Message, "MOD 管理",
-                MessageBoxButton.OK, MessageBoxImage.Warning);
-        }
-    }
-
-    /// <summary>删除 MOD：优先移入回收站，可以撤销。</summary>
-    private void DeleteMod(InstalledGame game, string path)
-    {
-        var name = Path.GetFileName(path);
-        var confirm = MessageBox.Show(
-            $"确定要删除「{name}」吗？\n\n文件会移入回收站，之后可以在回收站里恢复。",
-            "删除 MOD", MessageBoxButton.OKCancel, MessageBoxImage.Warning);
-        if (confirm != MessageBoxResult.OK) return;
-
-        try
-        {
-            Recycle(path);
-            RefreshModsList(game, ModsPathFor(game));
-            AppState.SetStatus("已删除 " + name);
-        }
-        catch (Exception ex)
-        {
-            Logger.Info("删除 MOD 失败：" + ex.Message);
-            MessageBox.Show("删除失败：" + ex.Message, "MOD 管理",
-                MessageBoxButton.OK, MessageBoxImage.Warning);
-        }
+        if (Directory.Exists(path)) Directory.Move(path, target);
+        else File.Move(path, target);
     }
 
     private static void Recycle(string path)
@@ -1574,11 +2285,17 @@ public partial class MyGamesPage : UserControl
         return game.SuggestedModsPath;
     }
 
+    /// <summary>
+    /// 启动游戏：Steam 游戏统一用 steam://rungameid/AppId 交给 Steam 客户端启动，
+    /// 这样 DRM 校验、云存档、成就都正常；非 Steam 游戏仍按登记的启动地址打开。
+    /// </summary>
     private static void LaunchGame(InstalledGame game)
     {
+        var steamUrl = SteamLaunchUrl(game);
+        var target = steamUrl.Length > 0 ? steamUrl : game.LaunchTarget;
+
         try
         {
-            var target = game.LaunchTarget;
             if (string.IsNullOrWhiteSpace(target))
             {
                 OpenFolder(game.InstallPath);
@@ -1586,11 +2303,79 @@ public partial class MyGamesPage : UserControl
             }
 
             Process.Start(new ProcessStartInfo(target) { UseShellExecute = true });
-            AppState.SetStatus("正在启动 " + game.Name);
+            AppState.SetStatus(steamUrl.Length > 0
+                ? $"已通过 Steam 启动 {game.Name}"
+                : $"正在启动 {game.Name}");
         }
         catch (Exception ex)
         {
-            MessageBox.Show("启动游戏失败：" + ex.Message, "我的游戏", MessageBoxButton.OK, MessageBoxImage.Warning);
+            MessageBox.Show(
+                (steamUrl.Length > 0 ? "调用 Steam 启动失败：" : "启动游戏失败：") + ex.Message +
+                "\n\n请确认 Steam 已安装并处于登录状态，也可以先打开游戏目录手动启动。",
+                "我的游戏", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
+    /// <summary>Steam 游戏优先用 steam:// 协议启动；AppId 缺失或不是数字时退回原启动地址。</summary>
+    private static string SteamLaunchUrl(InstalledGame game)
+    {
+        if (!string.IsNullOrWhiteSpace(game.LaunchTarget) &&
+            game.LaunchTarget.StartsWith("steam://", StringComparison.OrdinalIgnoreCase))
+            return game.LaunchTarget;
+
+        if (!string.Equals(game.Source, "Steam", StringComparison.OrdinalIgnoreCase)) return "";
+        if (string.IsNullOrWhiteSpace(game.AppId) || !game.AppId.All(char.IsDigit)) return "";
+
+        return "steam://rungameid/" + game.AppId;
+    }
+
+    /// <summary>
+    /// 找这款游戏的 MOD 模式启动方式。SCUM 需要直接运行 SCUM.exe -nobattleye -fileopenlog：
+    /// Steam 正常启动会带 BattlEye，UE4SS 注入不了，脚本 MOD 也就不生效。
+    /// </summary>
+    private static bool TryGetModLaunch(InstalledGame game, out string exe, out string args)
+    {
+        exe = "";
+        args = "";
+        if (string.IsNullOrEmpty(game.GameZoneId)) return false;
+
+        foreach (var framework in ModRegistry.FrameworksFor(game.GameZoneId))
+        {
+            if (framework.LaunchExe.Length == 0) continue;
+            var path = Path.Combine(game.InstallPath, framework.LaunchExe.Replace('/', '\\'));
+            if (!File.Exists(path)) continue;
+            exe = path;
+            args = framework.LaunchArgs;
+            return true;
+        }
+
+        return false;
+    }
+
+    private static void LaunchModdedGame(InstalledGame game)
+    {
+        if (!TryGetModLaunch(game, out var exe, out var args))
+        {
+            MessageBox.Show("没有找到 MOD 模式的启动程序，请确认游戏安装完整。",
+                "MOD 模式启动", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
+        }
+
+        try
+        {
+            var start = new ProcessStartInfo(exe)
+            {
+                UseShellExecute = true,
+                WorkingDirectory = Path.GetDirectoryName(exe) ?? game.InstallPath
+            };
+            if (args.Length > 0) start.Arguments = args;
+            Process.Start(start);
+            AppState.SetStatus("已用 MOD 模式启动 " + game.Name);
+        }
+        catch (Exception ex)
+        {
+            MessageBox.Show("MOD 模式启动失败：" + ex.Message, "MOD 模式启动",
+                MessageBoxButton.OK, MessageBoxImage.Warning);
         }
     }
 

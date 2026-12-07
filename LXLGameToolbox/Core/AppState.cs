@@ -6,7 +6,7 @@ namespace LXLGameToolbox.Core;
 public static class AppState
 {
     public const string AppName = "LXL 游戏工具箱";
-    public const string VersionText = "2.0.0";
+    public const string VersionText = "2.0.1";
 
     /// <summary>程序所在目录（发布后的根目录）。</summary>
     public static string BaseDir { get; } = AppContext.BaseDirectory;

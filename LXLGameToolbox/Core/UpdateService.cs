@@ -31,6 +31,11 @@ public static class UpdateService
     /// <summary>当前版本的内置更新说明：获取不到线上日志时作为兜底。</summary>
     public static string BuiltInNotes =>
         $"{AppState.VersionText} 更新内容\n" +
+        "【本次更新】网站更新：启动时先查自建更新站（app-update-server）登记的版本，没有新版本或站点不可用时回退 GitHub Releases；更新说明、发布时间、安装包大小取自站点\n" +
+        "【本次更新】工具详情新增「下载网站」，发布时间与安装包大小不再留空；小乐商店百科接入自动更新，可直接在工具箱内下载安装\n" +
+        "【本次更新】工具与 MOD 页面改为按分类展示，专区更名「游戏工具专区」，工具介绍写明支持的游戏版本、开服与联机方式、可修改的数值等实际功能\n" +
+        "【本次更新】本机 MOD 识别改为读取 MOD 自带的 mod.json / manifest.json，显示真实名称、版本与作用；mods.txt 等加载器配置不再算作 MOD，框架目录单独标注\n" +
+        "【本次更新】MOD 管理重做（搜索、多选批量操作、从文件安装、导出、内置教程）与新增的「我的游戏」「游戏启动」「人渣专区」等内容，见下方完整列表\n" +
         "· 工具与 MOD 页面改为按分类展示：专区更名为「游戏工具专区」，工具卡片与详情直接介绍用途（启动器 / 服务器管理 / 百科查询 / 实时修改器），不再标注作者；MOD 页的「我自制」统一改为「工具箱收录」「精选 MOD」\n" +
         "· 新增「我的游戏」：自动识别本机 Steam / Epic / GOG 游戏，卡片显示封面、中文名、英文原名、类型与安装路径，点卡片进入该游戏的管理页\n" +
         "· 每个游戏都能管理 MOD：自动推测 MOD 目录，已安装的 MOD 支持启用 / 禁用、删除（移入回收站）与检查更新\n" +
@@ -79,11 +84,26 @@ public static class UpdateService
         "· 工具详情新增「下载网站」一行：自制工具直接打开 GitHub Releases，第三方工具打开官网下载页；「发布时间 / 安装包大小」优先显示线上版本信息，取不到时用本机程序的文件日期与所在目录大小补上\n" +
         "· 小乐商店百科接入 GitHub Release 自动更新：详情页显示最新版本、发布时间、安装包大小与更新说明，可直接在工具箱内下载安装 / 更新\n" +
         "· 游戏工具专区的介绍写得更具体：分别列出支持的游戏版本与加载器、开服与联机方式、百科收录的数据量、可修改的数值与画廊解锁等实际功能\n" +
+        "· 本机 MOD 识别更准确：读取 SCUM / UE4SS 的 mod.json 显示真实名称、版本与玩法说明，mods.txt 等加载器配置不再算作 MOD，框架目录补上中文说明\n" +
         "· 补齐木筏求生、星球工匠、绿色地狱等 13 款游戏的专区封面，进入专区不再显示空白横幅";
 
-    /// <summary>取指定版本的更新说明：优先线上 Release 正文，取不到时用内置说明。</summary>
+    /// <summary>取指定版本的更新说明：优先更新站登记的更新日志，其次线上 Release 正文，取不到时用内置说明。</summary>
     public static async Task<string> GetNotesAsync(string version, CancellationToken token = default)
     {
+        try
+        {
+            var site = await CheckSiteAsync(false, token);
+            if (site != null && !string.IsNullOrWhiteSpace(site.Body) &&
+                string.Equals(site.DisplayVersion, VersionUtil.Normalize(version), StringComparison.OrdinalIgnoreCase))
+            {
+                return site.Body.Trim();
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.Info("读取站点更新说明失败：" + ex.Message);
+        }
+
         try
         {
             var release = await FindReleaseAsync(version, token);
@@ -96,6 +116,12 @@ public static class UpdateService
 
         return BuiltInNotes;
     }
+
+    /// <summary>更新站（app-update-server）上登记的工具箱版本信息，取不到时返回 null。</summary>
+    public static async Task<ReleaseInfo?> CheckSiteAsync(bool forceRefresh = false,
+        CancellationToken token = default) =>
+        await SiteUpdateClient.GetLatestAsync(SiteUpdateClient.AppName, AppState.VersionText,
+            forceRefresh, token);
 
     public static async Task<ReleaseInfo?> CheckLatestAsync(bool forceRefresh = false,
         CancellationToken token = default) =>
@@ -110,12 +136,26 @@ public static class UpdateService
         release != null && VersionUtil.IsNewer(release.DisplayVersion, AppState.VersionText);
 
     /// <summary>
-    /// 检查线上是否有新版本：优先 /releases/latest；该接口不含预发布版本，
-    /// 未命中时再扫描版本列表，保证标记为 pre-release 或没被设为 latest 的新版本也能识别。
+    /// 检查线上是否有新版本：先查自建更新站登记的版本，站点没有新版本或不可用时回退 GitHub Releases；
+    /// GitHub 的 /releases/latest 不含预发布版本，未命中时再扫描版本列表。
     /// </summary>
     public static async Task<ReleaseInfo?> CheckNewerAsync(bool forceRefresh = false,
         CancellationToken token = default)
     {
+        try
+        {
+            var site = await CheckSiteAsync(forceRefresh, token);
+            if (IsNewer(site)) return site;
+        }
+        catch (OperationCanceledException) when (token.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Logger.Info("站点更新检查失败：" + ex.Message);
+        }
+
         var latest = await CheckLatestAsync(forceRefresh, token);
         if (IsNewer(latest)) return latest;
 
@@ -155,7 +195,7 @@ public static class UpdateService
         CancellationToken token = default)
     {
         if (string.IsNullOrEmpty(release.AssetUrl))
-            throw new InvalidOperationException("该版本没有提供 zip 更新包，请前往 Releases 页面手动下载。");
+            throw new InvalidOperationException("该版本没有提供 zip 更新包，请前往官网或 Releases 页面手动下载。");
 
         var version = release.DisplayVersion;
         var zipPath = Path.Combine(ConfigStore.DownloadDir, $"toolbox-{version}.zip");
